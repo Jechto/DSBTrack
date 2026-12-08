@@ -1,0 +1,26 @@
+name: dsbtrack
+services:
+  web:
+    build: ./web
+    restart: unless-stopped
+    networks:
+      proxy:
+        aliases: [dsbtrack-web]
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 15s
+      timeout: 3s
+      retries: 4
+      start_period: 3s
+    logging:
+      driver: local
+networks:
+  proxy:
+    external: true
+    name: dsbtrack-proxy

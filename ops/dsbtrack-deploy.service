@@ -1,0 +1,11 @@
+[Unit]
+Description=Fetch DSBTrack main and deploy changed Compose services
+Wants=network-online.target
+After=network-online.target snap.docker.dockerd.service
+
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/default/dsbtrack
+ExecStart=/usr/local/sbin/dsbtrack-deploy
+TimeoutStartSec=15min

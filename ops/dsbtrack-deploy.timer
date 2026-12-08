@@ -1,0 +1,11 @@
+[Unit]
+Description=Check GitHub for DSBTrack releases
+
+[Timer]
+OnBootSec=45s
+OnUnitInactiveSec=2min
+AccuracySec=5s
+Unit=dsbtrack-deploy.service
+
+[Install]
+WantedBy=timers.target

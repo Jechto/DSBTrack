@@ -1,0 +1,7 @@
+dsb.jechto.com {
+    reverse_proxy dsbtrack-web:8080
+}
+
+http://dsb.jechto.com {
+    redir https://dsb.jechto.com{uri} permanent
+}
