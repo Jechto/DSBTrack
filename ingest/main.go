@@ -1,0 +1,166 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"log"
+	"os"
+	"os/signal"
+	"strconv"
+	"syscall"
+	"time"
+
+	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
+	"github.com/Azure/azure-sdk-for-go/sdk/messaging/azservicebus"
+	"github.com/twmb/franz-go/pkg/kgo"
+)
+
+// Only the VPS has this file. Never log the config or message bodies.
+type config struct {
+	Namespace, Topic, Subscription   string
+	TenantID, ClientID, ClientSecret string
+}
+
+var peek = flag.Bool("peek", false, "inspect one message without publishing or completing it")
+
+func main() {
+	flag.Parse()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx); err != nil && ctx.Err() == nil {
+		log.Fatal(err)
+	}
+}
+
+func run(ctx context.Context) error {
+	data, err := os.ReadFile("/run/dsb/azure.json")
+	if err != nil {
+		return err
+	}
+	var cfg config
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return fmt.Errorf("invalid Azure config")
+	}
+	cred, err := azidentity.NewClientSecretCredential(cfg.TenantID, cfg.ClientID, cfg.ClientSecret, nil)
+	if err != nil {
+		return fmt.Errorf("invalid Azure credentials")
+	}
+	bus, err := azservicebus.NewClient(cfg.Namespace, cred, nil)
+	if err != nil {
+		return fmt.Errorf("invalid Service Bus namespace")
+	}
+	defer bus.Close(context.Background())
+	// The default receiver mode is PeekLock. An unfinished message can be redelivered.
+	receiver, err := bus.NewReceiverForSubscription(cfg.Topic, cfg.Subscription, nil)
+	if err != nil {
+		return fmt.Errorf("cannot open subscription")
+	}
+	defer receiver.Close(context.Background())
+
+	if *peek {
+		messages, err := receiver.PeekMessages(ctx, 1, nil)
+		if err != nil {
+			return fmt.Errorf("peek failed (%T)", err)
+		}
+		if len(messages) == 0 {
+			log.Print("No queued messages")
+			return nil
+		}
+		body := payload(messages[0])
+		if len(body) == 0 {
+			return fmt.Errorf("unsupported or empty body")
+		}
+		log.Printf("Peeked %d bytes, XML prefix present: %t", len(body), bytes.HasPrefix(bytes.TrimSpace(body), []byte("<")))
+		return nil
+	}
+
+	kafka, err := kgo.NewClient(
+		kgo.SeedBrokers("kafka:9092"),
+		kgo.RequiredAcks(kgo.AllISRAcks()),
+		kgo.ProducerBatchCompression(kgo.GzipCompression()),
+		kgo.ProducerBatchMaxBytes(8<<20),
+		kgo.RecordDeliveryTimeout(20*time.Second),
+	)
+	if err != nil {
+		return err
+	}
+	defer kafka.Close()
+	if err := kafka.Ping(ctx); err != nil {
+		return fmt.Errorf("Kafka unavailable: %w", err)
+	}
+
+	log.Print("Waiting for Service Bus messages")
+	count := 0
+	for {
+		messages, err := receiver.ReceiveMessages(ctx, 1, nil)
+		if err != nil {
+			return fmt.Errorf("Service Bus receive failed (%T)", err)
+		}
+		for _, m := range messages {
+			if err := forward(ctx, kafka, receiver, m); err != nil {
+				return err
+			}
+			count++
+			if count == 1 || count%100 == 0 {
+				log.Printf("Published and completed %d messages since startup", count)
+			}
+		}
+	}
+}
+
+// AMQP can carry XML as binary data sections or as a string value.
+func payload(m *azservicebus.ReceivedMessage) []byte {
+	if len(m.Body) > 0 || m.RawAMQPMessage == nil {
+		return m.Body
+	}
+	body := m.RawAMQPMessage.Body
+	if len(body.Data) > 0 {
+		return bytes.Join(body.Data, nil)
+	}
+	switch value := body.Value.(type) {
+	case string:
+		return []byte(value)
+	case []byte:
+		return value
+	}
+	return nil
+}
+
+// Small interfaces let tests simulate a broker failure without a live subscription.
+type producer interface {
+	ProduceSync(context.Context, ...*kgo.Record) kgo.ProduceResults
+}
+type settler interface {
+	CompleteMessage(context.Context, *azservicebus.ReceivedMessage, *azservicebus.CompleteMessageOptions) error
+}
+
+func forward(ctx context.Context, kafka producer, receiver settler, m *azservicebus.ReceivedMessage) error {
+	if m.SequenceNumber == nil || m.EnqueuedTime == nil {
+		return fmt.Errorf("missing Service Bus metadata")
+	}
+	body := payload(m)
+	if len(body) == 0 {
+		return fmt.Errorf("unsupported or empty message body")
+	}
+	// Preserve the original XML. Headers let us replay updates in their original time frame.
+	record := &kgo.Record{
+		Topic: "dsb.raw",
+		Key:   []byte(strconv.FormatInt(*m.SequenceNumber, 10)),
+		Value: body,
+		Headers: []kgo.RecordHeader{
+			{Key: "message-id", Value: []byte(m.MessageID)},
+			{Key: "enqueued-at", Value: []byte(m.EnqueuedTime.UTC().Format(time.RFC3339Nano))},
+		},
+	}
+	// Order matters. If Kafka fails, leave the Azure message unacknowledged.
+	if err := kafka.ProduceSync(ctx, record).FirstErr(); err != nil {
+		return fmt.Errorf("Kafka publish failed: %w", err)
+	}
+	if err := receiver.CompleteMessage(ctx, m, nil); err != nil {
+		return fmt.Errorf("Service Bus completion failed (%T), duplicate possible", err)
+	}
+	return nil
+}
