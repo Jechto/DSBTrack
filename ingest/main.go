@@ -93,6 +93,8 @@ func run(ctx context.Context) error {
 	}
 
 	log.Print("Waiting for Service Bus messages")
+	metrics := ingestMetrics{started: time.Now()}
+	metrics.listen()
 	count := 0
 	for {
 		messages, err := receiver.ReceiveMessages(ctx, 1, nil)
@@ -100,9 +102,17 @@ func run(ctx context.Context) error {
 			return fmt.Errorf("Service Bus receive failed (%T)", err)
 		}
 		for _, m := range messages {
-			if err := forward(ctx, kafka, receiver, m); err != nil {
+			metrics.received.Add(1)
+			begin := time.Now()
+			size, err := forward(ctx, kafka, receiver, m)
+			if err != nil {
 				return err
 			}
+			metrics.publishNanos.Add(uint64(time.Since(begin)))
+			metrics.bodyBytes.Add(uint64(size))
+			metrics.latestEnqueue.Store(m.EnqueuedTime.UnixMilli())
+			metrics.latestCompletion.Store(time.Now().UnixMilli())
+			metrics.completed.Add(1)
 			count++
 			if count == 1 || count%100 == 0 {
 				log.Printf("Published and completed %d messages since startup", count)
@@ -137,13 +147,13 @@ type settler interface {
 	CompleteMessage(context.Context, *azservicebus.ReceivedMessage, *azservicebus.CompleteMessageOptions) error
 }
 
-func forward(ctx context.Context, kafka producer, receiver settler, m *azservicebus.ReceivedMessage) error {
+func forward(ctx context.Context, kafka producer, receiver settler, m *azservicebus.ReceivedMessage) (int, error) {
 	if m.SequenceNumber == nil || m.EnqueuedTime == nil {
-		return fmt.Errorf("missing Service Bus metadata")
+		return 0, fmt.Errorf("missing Service Bus metadata")
 	}
 	body := payload(m)
 	if len(body) == 0 {
-		return fmt.Errorf("unsupported or empty message body")
+		return 0, fmt.Errorf("unsupported or empty message body")
 	}
 	// Preserve the original XML. Headers let us replay updates in their original time frame.
 	record := &kgo.Record{
@@ -157,10 +167,10 @@ func forward(ctx context.Context, kafka producer, receiver settler, m *azservice
 	}
 	// Order matters. If Kafka fails, leave the Azure message unacknowledged.
 	if err := kafka.ProduceSync(ctx, record).FirstErr(); err != nil {
-		return fmt.Errorf("Kafka publish failed: %w", err)
+		return 0, fmt.Errorf("Kafka publish failed: %w", err)
 	}
 	if err := receiver.CompleteMessage(ctx, m, nil); err != nil {
-		return fmt.Errorf("Service Bus completion failed (%T), duplicate possible", err)
+		return 0, fmt.Errorf("Service Bus completion failed (%T), duplicate possible", err)
 	}
-	return nil
+	return len(body), nil
 }

@@ -1,0 +1,658 @@
+{
+  "uid": "dsbtrack-ingest",
+  "title": "DSBTrack · Ingest and Kafka",
+  "description": "Service Bus ingestion and the dsb.raw Kafka topic",
+  "tags": [
+    "dsbtrack",
+    "kafka"
+  ],
+  "schemaVersion": 39,
+  "version": 1,
+  "timezone": "browser",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "refresh": "30s",
+  "editable": false,
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Ingest worker",
+      "description": "1 means Prometheus can scrape the Go worker.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dsb-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "graphMode": "none",
+        "colorMode": "background",
+        "orientation": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dsb-prometheus"
+          },
+          "expr": "up{job=\"ingest\"}",
+          "legendFormat": "Worker",
+          "refId": "A",
+          "range": false,
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Kafka brokers",
+      "description": "Broker count as seen by Kafka Exporter. Missing data can mean the exporter is unavailable.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dsb-prometheus"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "graphMode": "none",
+        "colorMode": "background",
+        "orientation": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dsb-prometheus"
+          },
+          "expr": "kafka_brokers",
+          "legendFormat": "Brokers",
+          "refId": "A",
+          "range": false,
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Last completed message",
+      "description": "Time since the worker last wrote a record to Kafka and completed it in Azure.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dsb-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "graphMode": "none",
+        "colorMode": "value",
+        "orientation": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dsb-prometheus"
+          },
+          "expr": "clamp_min(time() - dsb_ingest_last_completion_timestamp_seconds, 0)",
+          "legendFormat": "Age",
+          "refId": "A",
+          "range": false,
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Volume available",
+      "description": "Usable free bytes on the filesystem backing the Kafka bind mount.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dsb-prometheus"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "graphMode": "none",
+        "colorMode": "value",
+        "orientation": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dsb-prometheus"
+          },
+          "expr": "dsb_kafka_volume_available_bytes",
+          "legendFormat": "Available",
+          "refId": "A",
+          "range": false,
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Message throughput",
+      "description": "Received from Azure and completed after Kafka acknowledged the write. Rates use a five-minute window.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dsb-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: msg/min",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dsb-prometheus"
+          },
+          "expr": "rate(dsb_ingest_received_total[5m])*60",
+          "legendFormat": "Received / min",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dsb-prometheus"
+          },
+          "expr": "rate(dsb_ingest_completed_total[5m])*60",
+          "legendFormat": "Completed / min",
+          "refId": "B",
+          "range": true,
+          "instant": false
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Message age at completion",
+      "description": "Time between Azure enqueue and worker completion, sampled from the last completed message.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dsb-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dsb-prometheus"
+          },
+          "expr": "clamp_min(dsb_ingest_last_completion_timestamp_seconds - dsb_ingest_last_enqueue_timestamp_seconds, 0)",
+          "legendFormat": "Enqueue to completion",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Average forwarding time",
+      "description": "Mean duration from starting the Kafka write through Azure completion. A point requires at least one completed message in the window.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dsb-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dsb-prometheus"
+          },
+          "expr": "rate(dsb_ingest_forward_duration_seconds_total[5m]) / (rate(dsb_ingest_completed_total[5m]) > 0)",
+          "legendFormat": "Forwarding time",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "XML payload throughput",
+      "description": "Uncompressed payload bytes handled by the worker. Use volume growth for physical storage.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dsb-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dsb-prometheus"
+          },
+          "expr": "rate(dsb_ingest_payload_bytes_total[5m])",
+          "legendFormat": "Raw XML",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Kafka offsets",
+      "description": "Partition offsets for dsb.raw. The end offset moves as writes arrive. The earliest offset advances as older segments expire.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dsb-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dsb-prometheus"
+          },
+          "expr": "kafka_topic_partition_current_offset{topic=\"dsb.raw\"}",
+          "legendFormat": "End offset · partition {{partition}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dsb-prometheus"
+          },
+          "expr": "kafka_topic_partition_oldest_offset{topic=\"dsb.raw\"}",
+          "legendFormat": "Earliest offset · partition {{partition}}",
+          "refId": "B",
+          "range": true,
+          "instant": false
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Kafka volume usage",
+      "description": "Filesystem use includes Kafka, project releases and other files on the same Hetzner volume.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dsb-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 20,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dsb-prometheus"
+          },
+          "expr": "dsb_kafka_volume_used_bytes",
+          "legendFormat": "Used",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Scrape availability and worker restarts",
+      "description": "Scrape targets report 1 when up. Restart counts are inferred from changes in process start time over one hour.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dsb-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dsb-prometheus"
+          },
+          "expr": "up{job=~\"kafka|ingest\"}",
+          "legendFormat": "{{job}} scrape",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dsb-prometheus"
+          },
+          "expr": "changes(dsb_ingest_start_time_seconds[1h])",
+          "legendFormat": "Worker restarts / hour",
+          "refId": "B",
+          "range": true,
+          "instant": false
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Kafka partition replicas",
+      "description": "Assigned and in-sync replicas. This deployment is designed to show one of each.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dsb-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 28,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dsb-prometheus"
+          },
+          "expr": "kafka_topic_partition_replicas{topic=\"dsb.raw\"}",
+          "legendFormat": "Assigned · partition {{partition}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dsb-prometheus"
+          },
+          "expr": "kafka_topic_partition_in_sync_replica{topic=\"dsb.raw\"}",
+          "legendFormat": "In sync · partition {{partition}}",
+          "refId": "B",
+          "range": true,
+          "instant": false
+        }
+      ]
+    }
+  ]
+}

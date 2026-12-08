@@ -24,3 +24,17 @@ The host installs ops/deploy.sh as /usr/local/sbin/dsbtrack-deploy and the two s
 For a new host, adjust the mount and staging paths, create the external Docker network, attach the proxy persistently, merge the Caddy fragment, install the script and units, and enable the timer with systemctl enable --now dsbtrack-deploy.timer.
 
 For a local preview, run docker build -t dsbtrack-preview web and docker run --rm -p 127.0.0.1:8080:8080 dsbtrack-preview.
+
+## Monitoring
+
+Open https://dsb.jechto.com/grafana/ and sign in to view the DSBTrack dashboard. Prometheus scrapes the Go worker and Kafka Exporter every 15 seconds. It keeps up to 14 days or 512 MB of metrics on its own Docker volume. The raw Kafka topic keeps its existing 365-day retention on the Hetzner volume.
+
+The dashboard shows throughput, time from Azure enqueue to completion, forwarding time, worker restarts, Kafka offsets, replicas and disk use. The enqueue-to-completion graph measures ingester freshness. It does not measure train delays. Azure and Kafka errors are logged by the worker.
+
+For a new host, first provision a strong Grafana admin password at /home/Github/dsbtrack/monitoring/admin-password. Restrict its directory and file to UID 472. Grafana reads the bootstrap password when it creates its database. Apply ops/Caddyfile.fragment to the host proxy after the Grafana service is healthy. Prometheus and Kafka Exporter have no public listeners.
+
+```sh
+cd /home/Github/dsbtrack-build/current
+docker compose ps
+docker compose logs --tail 50 ingest kafka-exporter prometheus grafana
+```

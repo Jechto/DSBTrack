@@ -80,11 +80,94 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      - type: bind
+        source: /home/Github/dsbtrack/kafka
+        target: /kafka-volume
+        read_only: true
+        bind:
+          create_host_path: false
+    logging:
+      driver: local
+
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:v1.12.0@sha256:c3e9a1ee6bdaea3f912e59d6faf2acde71264fa6182823bdd4626dd67fbc3451
+    command: ["--kafka.server=kafka:9092", "--topic.filter=^dsb[.]raw$", "--group.filter=^$", "--refresh.metadata=30s"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: unless-stopped
+    networks: [feed]
+    mem_limit: 96m
+    logging:
+      driver: local
+
+  prometheus:
+    image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=14d
+      - --storage.tsdb.retention.size=512MB
+    restart: unless-stopped
+    networks: [feed, monitoring]
+    mem_limit: 384m
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 15s
+      timeout: 4s
+      retries: 5
+    logging:
+      driver: local
+
+  grafana:
+    image: grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
+    restart: unless-stopped
+    networks:
+      monitoring:
+      proxy:
+        aliases: [dsbtrack-grafana]
+    mem_limit: 384m
+    environment:
+      GF_SERVER_ROOT_URL: https://dsb.jechto.com/grafana/
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/dsb-monitoring/admin-password
+      GF_SECURITY_COOKIE_SECURE: "true"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/dsbtrack-dashboards/dsbtrack.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/etc/dsbtrack-dashboards:ro
+      - type: bind
+        source: /home/Github/dsbtrack/monitoring
+        target: /run/dsb-monitoring
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/grafana/api/health"]
+      interval: 15s
+      timeout: 4s
+      retries: 5
     logging:
       driver: local
 
 networks:
   feed: {}
+  monitoring:
+    internal: true
   proxy:
     external: true
     name: dsbtrack-proxy
+
+volumes:
+  prometheus-data:
+  grafana-data:

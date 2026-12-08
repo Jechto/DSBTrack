@@ -33,7 +33,7 @@ func TestForward(t *testing.T) {
 	m := &azservicebus.ReceivedMessage{SequenceNumber: &seq, EnqueuedTime: &now, MessageID: "test", Body: []byte("<Siri/>")}
 	ctx := context.Background()
 	f := &fake{}
-	if err := forward(ctx, f, f, m); err != nil {
+	if _, err := forward(ctx, f, f, m); err != nil {
 		t.Fatal(err)
 	}
 	r := f.record
@@ -41,15 +41,15 @@ func TestForward(t *testing.T) {
 		t.Fatal("incorrect forwarding")
 	}
 	f = &fake{publishErr: errors.New("offline")}
-	if forward(ctx, f, f, m) == nil || f.completed {
+	if _, err := forward(ctx, f, f, m); err == nil || f.completed {
 		t.Fatal("must not complete on publish failure")
 	}
 	f = &fake{completeErr: errors.New("lock lost")}
-	if forward(ctx, f, f, m) == nil || !f.completed {
+	if _, err := forward(ctx, f, f, m); err == nil || !f.completed {
 		t.Fatal("must report settlement failure")
 	}
 	f = &fake{}
-	if forward(ctx, f, f, &azservicebus.ReceivedMessage{}) == nil || f.record != nil || f.completed {
+	if _, err := forward(ctx, f, f, &azservicebus.ReceivedMessage{}); err == nil || f.record != nil || f.completed {
 		t.Fatal("must reject missing metadata")
 	}
 }
@@ -59,7 +59,7 @@ func TestEmptyBodyIsNeverCompleted(t *testing.T) {
 	now := time.Now()
 	f := &fake{}
 	m := &azservicebus.ReceivedMessage{SequenceNumber: &seq, EnqueuedTime: &now}
-	if forward(context.Background(), f, f, m) == nil || f.record != nil || f.completed {
+	if _, err := forward(context.Background(), f, f, m); err == nil || f.record != nil || f.completed {
 		t.Fatal("empty body acknowledged")
 	}
 }

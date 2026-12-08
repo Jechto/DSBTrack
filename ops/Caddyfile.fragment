@@ -1,4 +1,6 @@
 dsb.jechto.com {
+    redir /grafana /grafana/ 308
+    reverse_proxy /grafana/* dsbtrack-grafana:3000
     reverse_proxy dsbtrack-web:8080
 }
 
