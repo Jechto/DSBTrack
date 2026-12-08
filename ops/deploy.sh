@@ -14,6 +14,10 @@ repo="$base/source.git"
 if [[ ! -d "$repo" ]]; then git init --bare "$repo"; fi
 git --git-dir="$repo" fetch --quiet --no-tags https://github.com/Jechto/DSBTrack.git refs/heads/main
 rev=$(git --git-dir="$repo" rev-parse --verify 'FETCH_HEAD^{commit}')
+if ! git --git-dir="$repo" cat-file -e "$rev:compose.yaml" 2>/dev/null; then
+  echo "No compose.yaml on main at $rev. Keeping the running release."
+  exit 0
+fi
 old=''
 if [[ -f "$base/deployed" ]]; then old=$(cat "$base/deployed"); fi
 if [[ "$rev" == "$old" && "${1:-}" != --force ]]; then exit 0; fi
