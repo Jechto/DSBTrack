@@ -89,9 +89,36 @@ services:
     logging:
       driver: local
 
+  netex:
+    image: dsbtrack-ingest
+    pull_policy: never
+    command: ["-netex"]
+    restart: unless-stopped
+    networks: [feed]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    mem_limit: 192m
+    read_only: true
+    cap_drop: [ALL]
+    volumes:
+      - type: bind
+        source: /home/Github/dsbtrack/config
+        target: /run/dsb
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /home/Github/dsbtrack/netex
+        target: /netex
+        bind:
+          create_host_path: false
+    logging:
+      driver: local
+
   kafka-exporter:
     image: danielqsj/kafka-exporter:v1.12.0@sha256:c3e9a1ee6bdaea3f912e59d6faf2acde71264fa6182823bdd4626dd67fbc3451
-    command: ["--kafka.server=kafka:9092", "--topic.filter=^dsb[.]raw$", "--group.filter=^$", "--refresh.metadata=30s"]
+    command: ["--kafka.server=kafka:9092", "--topic.filter=^dsb[.](raw|netex[.]changes)$", "--group.filter=^$", "--refresh.metadata=30s"]
     depends_on:
       kafka:
         condition: service_healthy

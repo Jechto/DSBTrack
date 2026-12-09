@@ -7,7 +7,7 @@
     "kafka"
   ],
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "timezone": "browser",
   "time": {
     "from": "now-1h",
@@ -651,6 +651,254 @@
           "refId": "B",
           "range": true,
           "instant": false
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "type": "stat",
+      "title": "NeTEx rail files",
+      "description": "DSB train and S-train XML files in the latest snapshot.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dsb-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "graphMode": "none"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dsb-prometheus"
+          },
+          "expr": "dsb_netex_rail_files",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "type": "stat",
+      "title": "NeTEx XML size",
+      "description": "Uncompressed size of the latest DSB rail snapshot.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dsb-prometheus"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 36,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "graphMode": "none"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dsb-prometheus"
+          },
+          "expr": "dsb_netex_xml_bytes",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "type": "stat",
+      "title": "NeTEx last successful check",
+      "description": "Time since the importer last authenticated, downloaded and verified a timetable or seeded the baseline.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dsb-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 36,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "graphMode": "none"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dsb-prometheus"
+          },
+          "expr": "clamp_min(time() - dsb_netex_last_check_timestamp_seconds, 0)",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "type": "stat",
+      "title": "NeTEx snapshot age",
+      "description": "Time since the latest changed rail snapshot was installed.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dsb-prometheus"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 36,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "graphMode": "none"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dsb-prometheus"
+          },
+          "expr": "clamp_min(time() - dsb_netex_snapshot_timestamp_seconds, 0)",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "NeTEx change topic offset",
+      "description": "End offset for the reverse changes topic. A release can contain multiple chunk records and a manifest.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dsb-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dsb-prometheus"
+          },
+          "expr": "kafka_topic_partition_current_offset{topic=\"dsb.netex.changes\"}",
+          "refId": "A",
+          "instant": false,
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "NeTEx worker availability",
+      "description": "1 means Prometheus can scrape the worker. Use the last successful check to detect a stalled refresh.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dsb-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 40,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dsb-prometheus"
+          },
+          "expr": "up{job=\"netex\"}",
+          "refId": "A",
+          "instant": false,
+          "range": true
         }
       ]
     }

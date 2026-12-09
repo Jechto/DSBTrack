@@ -38,3 +38,15 @@ cd /home/Github/dsbtrack-build/current
 docker compose ps
 docker compose logs --tail 50 ingest kafka-exporter prometheus grafana
 ```
+
+## DSB NeTEx history
+
+The NeTEx worker checks dataset 242 daily by authenticated HTTPS. Failed checks are retried hourly. It temporarily downloads the national ZIP and extracts only DSB route files with rail mode, including S-trains. The published tree contains the original uncompressed XML under stable filenames and a manifest with SHA-256 checksums. The worker discards the temporary download. The live SIRI ingester remains a separate service.
+
+On the VPS, read the current files under /mnt/HC_Volume_107803506/dsbtrack/data/netex/rail/latest. The worker mounts just the rail subdirectory through /home/Github/dsbtrack/netex. Keep the mounted data readable by UID 10001 and use the registered systemd mount unit for persistence. Opening files does not require opening the source ZIP.
+
+Revisions are SHA-256 hashes of the file inventory. Edits to file content, including XML metadata edits, produce a reverse change. Filename export-date changes by themselves do not. For a new file the reverse operation removes it. For a changed or removed file it restores the prior content. Each previous file is gzip-compressed and split into chunks of up to 512 KiB. File-level diffs preserve exact XML. They can repeat content inside a file if the publisher changes a small part of it.
+
+The dsb.netex.changes topic has one partition and 365-day delete retention. Each Kafka transaction contains the reverse file chunks and a final manifest. Read with read_committed. Record keys start with newer revision, then older revision, separated by slashes. The suffix is either manifest or the stable XML path followed by a zero-based six-digit chunk number. To undo a release, make a copy of the newer snapshot, look up its manifest, apply the remove operations and restore each gzip file by concatenating its chunks in order and decompressing. Verify against the previous manifest SHA-256 values before applying an earlier transition. Keep that previous manifest in the reconstructed tree. A retry after Kafka commit can repeat stable record keys, so keep one copy per key.
+
+The current tree changes only after the Kafka transaction commits. Dashboard panels show the last successful check, snapshot age, file count, XML size, worker availability and change topic offset.

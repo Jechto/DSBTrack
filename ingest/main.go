@@ -26,11 +26,21 @@ type config struct {
 
 var peek = flag.Bool("peek", false, "inspect one message without publishing or completing it")
 
+var netex = flag.Bool("netex", false, "refresh the DSB rail timetable daily")
+var netexOnce = flag.Bool("netex-once", false, "refresh the DSB rail timetable once")
+var netexImport = flag.String("netex-import", "", "import one NeTEx ZIP and exit")
+
 func main() {
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx); err != nil && ctx.Err() == nil {
+	var err error
+	if *netex || *netexOnce || *netexImport != "" {
+		err = runTimetable(ctx, *netexOnce, *netexImport)
+	} else {
+		err = run(ctx)
+	}
+	if err != nil && ctx.Err() == nil {
 		log.Fatal(err)
 	}
 }
