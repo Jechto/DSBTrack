@@ -7,7 +7,7 @@
     "kafka"
   ],
   "schemaVersion": 39,
-  "version": 2,
+  "version": 3,
   "timezone": "browser",
   "time": {
     "from": "now-1h",
@@ -657,8 +657,8 @@
     {
       "id": 13,
       "type": "stat",
-      "title": "NeTEx rail files",
-      "description": "DSB train and S-train XML files in the latest snapshot.",
+      "title": "Stored NeTEx lines",
+      "description": "Distinct DSB train and S-train line IDs in the latest NeTEx snapshot. Lines with the same public label can have different IDs.",
       "datasource": {
         "type": "prometheus",
         "uid": "dsb-prometheus"
@@ -689,7 +689,7 @@
             "type": "prometheus",
             "uid": "dsb-prometheus"
           },
-          "expr": "dsb_netex_rail_files",
+          "expr": "dsb_netex_stored_lines",
           "refId": "A",
           "instant": true,
           "range": false
