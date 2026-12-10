@@ -70,9 +70,13 @@ func runTimetable(ctx context.Context, once bool, importPath string) error {
 		return err
 	}
 	mux := http.NewServeMux()
-	lineIndex := &netexLineIndex{}
-	go lineIndex.watch(ctx)
-	mux.HandleFunc("GET /metrics", lineIndex.serve)
+	location, err := time.LoadLocation("Europe/Copenhagen")
+	if err != nil {
+		return err
+	}
+	index := &netexScheduleIndex{location: location}
+	go index.watch(ctx)
+	mux.HandleFunc("GET /metrics", index.serve)
 	server := &http.Server{Addr: ":9111", Handler: mux, ReadHeaderTimeout: 3 * time.Second, WriteTimeout: 5 * time.Second}
 	go func() {
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {

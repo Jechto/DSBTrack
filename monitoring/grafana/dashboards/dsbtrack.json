@@ -7,7 +7,7 @@
     "kafka"
   ],
   "schemaVersion": 39,
-  "version": 3,
+  "version": 4,
   "timezone": "browser",
   "time": {
     "from": "now-1h",
@@ -657,8 +657,8 @@
     {
       "id": 13,
       "type": "stat",
-      "title": "Stored NeTEx lines",
-      "description": "Distinct DSB train and S-train line IDs in the latest NeTEx snapshot. Lines with the same public label can have different IDs.",
+      "title": "Scheduled departures today",
+      "description": "Scheduled DSB train and S-train journeys departing their origin today in Europe/Copenhagen. Each departure counts once.",
       "datasource": {
         "type": "prometheus",
         "uid": "dsb-prometheus"
@@ -689,7 +689,7 @@
             "type": "prometheus",
             "uid": "dsb-prometheus"
           },
-          "expr": "dsb_netex_stored_lines",
+          "expr": "dsb_netex_scheduled_departures_today",
           "refId": "A",
           "instant": true,
           "range": false
