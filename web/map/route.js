@@ -44,6 +44,9 @@ function journeyRoute(path,stops,bus){
   const shape=schedule.shapes[schedule.shapeIds[path]]
   const fallback=stops.map(s=>s.point)
   if(bus||!shape||shape.length<3)return measureRoute([{points:fallback,dashed:true}],stops,true)
+  if(schedule.urbanShapes[schedule.shapeIds[path]]){
+    return measureRoute([{points:shape.map(latlng),dashed:true}],stops)
+  }
   if(!railCells.size)indexRails()
   const parts=[]
   let previous,part

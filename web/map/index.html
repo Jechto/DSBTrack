@@ -6,7 +6,7 @@
 <link rel="stylesheet" href="leaflet.css">
 <meta name="color-scheme" content="only light">
 <link rel="stylesheet" href="map.css?v=9">
-<link rel="stylesheet" href="board.css?v=9">
+<link rel="stylesheet" href="board.css?v=13">
 <div id="map" aria-label="Danish railway map"></div>
 <header>
   <a href="/" aria-label="DSBTrack home"><svg width="30" height="30" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#ed593c"/><path d="M10 6v20m12-20v6c0 6-12 5-12 12M22 26v-5" stroke="white" fill="none" stroke-width="3" stroke-linecap="round"/></svg>DSBTrack</a>
@@ -29,14 +29,31 @@
 <button id="layers" title="Map layers" aria-label="Map layers" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="m2 8 10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg></button>
 <button id="country" title="View Denmark" aria-label="View Denmark"><svg viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg></button>
 <button id="plus" aria-label="Zoom in">+</button><button id="minus" aria-label="Zoom out">−</button>
+<button id="clear-service" title="Show all services" hidden></button>
 </nav>
 <aside hidden>
 <b>Map layers</b>
+<fieldset id="service-filter" disabled>
+  <legend>Services</legend>
+  <button type="button" id="all-services">Show all</button>
+  <label><input type="checkbox" checked value="ICL">ICL</label>
+  <label><input type="checkbox" checked value="IC">IC</label>
+  <label><input type="checkbox" checked value="RE">Re</label>
+  <label><input type="checkbox" checked value="S">S</label>
+  <label><input type="checkbox" value="LOK">Local rail</label>
+  <label><input type="checkbox" value="LT">Light rail</label>
+  <label><input type="checkbox" value="M">Metro</label>
+  <label><input type="checkbox" checked value="Bus">Togbus</label>
+  <label><input type="checkbox" value="Intl">International</label>
+</fieldset>
 <label><i class="train-key"></i>Train estimates<input type="checkbox" checked id="trains"></label>
 <p>Timetable positions · dashed where tracks are unknown</p>
 <label>Station pills<input type="checkbox" checked id="stops"></label>
 <label>Station dots<input type="checkbox" checked id="dots"></label>
 <label><i></i>Rail tracks<input type="checkbox" checked id="rail"></label>
+<label><i class="tram-key"></i>Light rail<input type="checkbox" checked id="tram"></label>
+<label><i class="metro-key"></i>Metro lines<input type="checkbox" checked id="metro"></label>
+<label>Metro stops<input type="checkbox" checked id="metro-stops"></label>
 <label><i class="side"></i>Sidings<input type="checkbox" checked id="sidings"></label>
 <label><i class="gold"></i>Platforms<input type="checkbox" checked id="platform"></label>
 <label><i class="block"></i>Signals &amp; blocks<input type="checkbox" checked id="blocks"></label>
@@ -58,6 +75,6 @@
   <div id="calls" aria-label="Scheduled stops"></div>
 </div></section>
 <div id="status" role="status">Loading railway map…</div>
-<script src="leaflet.js"></script><script src="map.js?v=9"></script>
-<script src="route.js?v=5"></script><script src="links.js?v=2"></script><script src="traffic.js?v=1"></script><script src="departures.js?v=14"></script>
+<script src="leaflet.js"></script><script src="map.js?v=12"></script>
+<script src="route.js?v=6"></script><script src="links.js?v=4"></script><script src="traffic.js?v=3"></script><script src="departures.js?v=18"></script>
 </html>

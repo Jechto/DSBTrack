@@ -50,7 +50,7 @@ function estimatePosition(trip,time){
   const f=(distance-distances[lo])/(distances[hi]-distances[lo]||1)
   const a=points[lo],b=points[hi]
   const point=L.latLng(a.lat+(b.lat-a.lat)*f,a.lng+(b.lng-a.lng)*f)
-  if(direct)return {point,index,dashed:true}
+  if(direct || schedule.urbanShapes[schedule.shapeIds[trip.path]])return {point,index,dashed:true}
   const match=nearestRail(point)
   return {point:match.point,index,dashed:!match.track}
 }
@@ -91,6 +91,9 @@ function drawTraffic(){
     const groups=[]
     for(const trip of trafficIndex.values()){
       const {service,start,end}=trip
+      if(!matchesService(trip.line))continue
+      const mode=schedule.urbanShapes[schedule.shapeIds[trip.path]]
+      if(mode && !enabled(mode))continue
       // The service day may be yesterday for a 25:xx departure.
       const day=Math.floor((time-start)/dayMinutes)
       const midnight=day*dayMinutes

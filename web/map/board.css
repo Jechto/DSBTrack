@@ -125,3 +125,29 @@ section{max-height:calc(100dvh - 140px);overflow:auto}
   h1{margin-top:0;font-size:19px}
 }
 @media(max-height:520px){#departures{max-height:90px}section{max-height:48dvh}}
+
+#list[hidden]{display:none}
+.metro-key,.tram-key{height:0;background:none;border-top:3px dashed #8055b4}
+.tram-key{border-color:#2179b0}
+[data-line="M"]{background:#7245a4}
+/* Copenhagen Metro line colours, https://www.brandguide.m.dk/farver */
+[data-line="M1"]{background:#007d55}
+[data-line="M2"]{background:#ffc82d;color:#122d39}
+[data-line="M3"]{background:#e6140f}
+[data-line="M4"]{background:#00a0be;color:#071e28}
+.vehicle.unknown .service:is([data-line="M1"],[data-line="M2"],[data-line="M3"],[data-line="M4"]){border-color:#7245a4}
+[data-line="L"],[data-line="L1"],[data-line="L2"]{background:#2179b0}
+section em,.trip-label em{font-style:normal;font-weight:850;color:#c01624}
+.trip-label.link-label em{background:white;border-radius:3px;padding:0 2px}
+
+#service-filter{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:3px 8px;margin:16px 0 0;padding:7px 0 12px;border:0;border-bottom:1px solid #d5dddf;min-width:0}
+#service-filter legend{padding:0;font-size:13px;font-weight:700}
+#service-filter label{margin:0;gap:5px;font-size:13px;min-height:26px}
+#service-filter label:last-child{grid-column:span 2}
+#service-filter input{margin:0;flex:none}
+#service-filter button{position:absolute;right:0;top:-21px;color:#087479;font:650 12px system-ui;padding:3px 5px}
+#service-filter button:disabled{color:#61757b;cursor:default}
+.station [data-line="Intl"]{background:#2a6996}
+#clear-service[hidden]{display:none}
+#clear-service{margin-top:4px;height:30px;font:750 11px system-ui;background:#087479;color:white;padding:0}
+[data-line="Bus"]{background:#e87800;color:#112c38}

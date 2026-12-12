@@ -29,15 +29,17 @@ def build(archive):
         with archive.open(name + ".txt") as source:
             yield from csv.DictReader(io.TextIOWrapper(source, encoding="utf-8-sig"))
 
-    routes = {}
+    routes, modes = {}, {}
     bus_colours = "RØD BLÅ GRØN LILLA ORANGE GUL BRUN PINK TURKIS SORT AQUA".split()
     for r in rows("routes"):
         line = r["route_short_name"]
         if r["agency_id"] == "203" and line.upper() in bus_colours:
             line = "Togbus " + line.capitalize()
-        elif r["route_type"] not in ("0", "2", "109") and line != "Togbus":
+        elif r["route_type"] not in ("0", "1", "2", "109") and line != "Togbus":
             continue
         routes[r["route_id"]] = line
+        if r["route_type"] in ("0", "1"):
+            modes[line] = "metro" if r["route_type"] == "1" else "tram"
     trips = {t["trip_id"]: (t["service_id"], routes[t["route_id"]],
                              t["trip_short_name"].lstrip("0"), t["trip_headsign"], t["shape_id"])
              for t in rows("trips") if t["route_id"] in routes}
@@ -89,24 +91,51 @@ def build(archive):
         names[sid] = name
         if not same:
             print("Nearby match:", stop["stop_name"], name)
+    urban_stops, urban_shapes, metro = {}, {}, {}
     for trip, calls in journeys.items():
         service, line, number, dest, shape_id = trips[trip]
         if not calendars[service]:
             continue
         calls.sort()
         path = []
+        mode = modes.get(line)
+        if mode:
+            number = ""  # Local trip IDs cannot be matched to DSB train delay reports.
+        if mode and shape_id:
+            urban_shapes[shape_id] = mode
         for i, (_, sid, arrival, departure, pickup, headsign) in enumerate(calls):
             path.append([stop_index[sid], minutes(arrival) if arrival else None,
                          minutes(departure) if departure else None])
+            # Some stops (including Aalborg Lufthavn) have a timetable but
+            # no station point in the infrastructure snapshot.
+            if not mode and sid not in names and sid.lstrip("0").startswith("860") and not line.startswith("Togbus"):
+                label = stops[sid]["stop_name"].removesuffix(" St.")
+                names[sid] = label
+                urban_stops.setdefault(label, ["rail", stop_index[sid]])
+            if mode and (mode == "metro" or sid not in names):
+                label = re.sub(r"\s*\((?:Metro|(?:Odense )?Letbane)\)$", "", stops[sid]["stop_name"])
+                label = label.removesuffix(" St.") + (" (Metro)" if mode == "metro" else " (Letbane)")
+                names[sid] = label
+                urban_stops.setdefault(label, [mode, stop_index[sid]])
+            if mode == "metro":
+                continue
             if sid not in names or i == len(calls)-1 or pickup == "1" or not departure:
                 continue
             used.add(service)
             boards[names[sid]].append([minutes(departure), service, line, number,
                                        headsign or dest, len(paths), i])
+        if mode == "metro":
+            # Share the relative timetable across thousands of runs of the same pattern.
+            used.add(service)
+            start = path[0][2]
+            relative = tuple((sid, a-start, d-start, headsign or dest, pickup != "1")
+                             for (sid, a, d), (_, _, _, _, pickup, headsign) in zip(path, calls))
+            metro.setdefault((line, dest, shape_id, relative), []).append([service, start])
+            continue
         paths.append(path)
         shape_ids.append(shape_id)
     # Many trips share one polyline. Keep a single ordered copy of each route.
-    shapes = {sid: [] for sid in set(shape_ids) if sid}
+    shapes = {sid: [] for sid in set(shape_ids).union(urban_shapes) if sid}
     for r in rows("shapes"):
         sid = r["shape_id"]
         if sid in shapes:
@@ -125,7 +154,10 @@ def build(archive):
     print(first, end, len(boards), "stations", sum(map(len, boards.values())), "calls")
     print("Unmatched:", sorted({s[0] for s in stations} - boards.keys()))
     return dict(first=str(first), last=str(end), calendars=bits, boards=boards,
-                locations=locations, paths=paths, shapeIds=shape_ids, shapes=shapes)
+                locations=locations, paths=paths, shapeIds=shape_ids, shapes=shapes,
+                urbanStops=urban_stops, urbanShapes=urban_shapes,
+                stationNames=[names.get(sid) for sid in stop_index],
+                metro=[[*pattern, runs] for pattern, runs in metro.items()])
 
 
 if __name__ == "__main__":

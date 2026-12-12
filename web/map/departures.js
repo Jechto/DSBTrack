@@ -52,8 +52,9 @@ async function refreshDelays(){
   }
 }
 // Rank scheduled products, independent of how late in the day the user is browsing.
-const priority=['LT','LOK','S','RE','IC','ICL']
+const priority=['M','LT','LOK','S','RE','IC','ICL']
 function serviceClass(line){
+  if(/^M[1-4]$/.test(line))return 'M'
   if(/^ICL/.test(line))return 'ICL'
   if(/^(IC|EC|ECE|ICE|RJ|083)$/.test(line))return 'IC'
   if(/^(RE|RX|030|031|75|76|80[2-6])$/.test(line))return 'RE'
@@ -61,14 +62,44 @@ function serviceClass(line){
   if(/^L[12]?$/.test(line))return 'LT'
   if(/^\d+R?$/.test(line))return 'LOK'
 }
+function filterClass(line){
+  if(line.startsWith('Togbus'))return 'Bus'
+  if(/^(EC|ECE|ICE|RJ|083)$/.test(line))return 'Intl'
+  return serviceClass(line)
+}
+function matchesService(line){
+  return !activeServices.size || activeServices.has(filterClass(line))
+}
+function changeService(){
+  if(journey)leaveJourney(true)
+  activeServices.clear()
+  for(const input of serviceFilter.querySelectorAll('input:checked'))activeServices.add(input.value)
+  const clear=$('#clear-service')
+  clear.hidden=!activeServices.size
+  $('#all-services').disabled=!activeServices.size
+  clear.textContent=(activeServices.size===1?[...activeServices][0]:activeServices.size)+' ×'
+  clear.setAttribute('aria-label','Clear '+[...activeServices].join(', ')+' and show all services')
+  map.closePopup()
+  cacheKey=null
+  classifyStations(Math.floor(chosen/dayMinutes),true)
+  renderBoard()
+  if(!results.hidden)find()
+}
+serviceFilter.onchange=changeService
+$('#all-services').disabled=true
+$('#all-services').onclick=$('#clear-service').onclick=()=>{
+  for(const input of serviceFilter.querySelectorAll('input'))input.checked=false
+  changeService()
+}
 function runsOn(day,minute,service){
   return schedule.calendars[service][day-firstDay-Math.floor(minute/dayMinutes)]==='1'
 }
-function classifyStations(day){
-  if(!schedule || classifiedDay===day)return
+function classifyStations(day,force=false){
+  if(!schedule || (!force && classifiedDay===day))return
+  if(classifiedDay!==day)loadMetroDay(day)
   classifiedDay=day
   stationClasses.clear()
-  if(day>=firstDay && day<=lastDay){
+  if(!activeServices.size && day>=firstDay && day<=lastDay){
     for(const [name,calls] of Object.entries(schedule.boards)){
       let rank=-1
       for(const [minute,service,line] of calls){
@@ -77,6 +108,20 @@ function classifyStations(day){
         if(rank===priority.length-1)break
       }
       if(rank>=0)stationClasses.set(name,priority[rank])
+    }
+  }
+  // The departure board omits final stops and set-down-only calls.
+  if(activeServices.size){
+    const ranks=['Bus','M','LT','LOK','S','RE','Intl','IC','ICL']
+    for(const {path,line,service} of trafficIndex.values()){
+      if(!matchesService(line))continue
+      const category=filterClass(line)
+      for(const [id,arrival,departure] of schedule.paths[path]){
+        const name=schedule.stationNames[id]
+        if(!name || ranks.indexOf(stationClasses.get(name))>=ranks.indexOf(category))continue
+        if((arrival!=null && runsOn(day,arrival,service)) || (departure!=null && runsOn(day,departure,service)))
+          stationClasses.set(name,category)
+      }
     }
   }
   if(stations.length)draw()
@@ -117,7 +162,7 @@ function update(value,live=false,recenter=true){
 function services(day){
   const result=[]
   for(const [minute,service,line,number,destination,path,index] of schedule.boards[current.name]){
-    if(runsOn(day,minute,service)){
+    if(runsOn(day,minute,service) && matchesService(line)){
       const at=day*dayMinutes+minute%dayMinutes
       const late=delay(number,schedule.paths[path][index][0],at,'d')
       result.push({at,line,number,destination,path,index,late})
@@ -217,18 +262,78 @@ setInterval(()=>{
     board.scrollTop=scroll
   }
 },5000)
+const metroNames=new Map()
+let metroStart
+function initUrban(){
+  metroStart=schedule.paths.length
+  for(const [name,[mode,id]] of Object.entries(schedule.urbanStops)){
+    const [,lng,lat]=schedule.locations[id]
+    stations.push({name,mode:mode==='rail'?null:mode,center:L.latLng(lat,lng),rails:[],count:0})
+    if(mode==='metro')metroNames.set(id,name)
+  }
+  // Opposite directions and short workings often share geometry. Draw each
+  // segment once so overlapping dashes don't turn into a solid stroke.
+  const seen=new Set()
+  const shapes=Object.keys(schedule.urbanShapes).sort((a,b)=>schedule.shapes[b].length-schedule.shapes[a].length)
+  for(const id of shapes){
+    const mode=schedule.urbanShapes[id],shape=schedule.shapes[id]
+    let points=[]
+    function flush(){
+      if(points.length)urbanLines.push({mode,points,bounds:L.latLngBounds(points)})
+      points=[]
+    }
+    for(let i=1;i<shape.length;i++){
+      const a=shape[i-1],b=shape[i]
+      const key=mode+[a.join(','),b.join(',')].sort().join('/')
+      if(seen.has(key)){flush();continue}
+      seen.add(key)
+      if(!points.length)points.push(latlng(a))
+      points.push(latlng(b))
+    }
+    flush()
+  }
+}
+
+// Only materialize metro runs needed for this board, including overnight
+// service and tomorrow's departures. Keep rail path indices stable.
+function loadMetroDay(day){
+  for(let i=metroStart;i<schedule.paths.length;i++)trafficIndex.delete(i)
+  schedule.paths.length=schedule.shapeIds.length=metroStart
+  for(const name of metroNames.values())schedule.boards[name]=[]
+  const offset=day-firstDay
+  for(const [line,destination,shape,pattern,runs] of schedule.metro){
+    for(const [service,start] of runs){
+      const calendar=schedule.calendars[service]
+      if(calendar[offset-1]!=='1' && calendar[offset]!=='1' && calendar[offset+1]!=='1')continue
+      const path=schedule.paths.length
+      const calls=pattern.map(([id,a,d])=>[id,start+a,start+d])
+      schedule.paths.push(calls)
+      schedule.shapeIds.push(shape)
+      trafficIndex.set(path,{path,service,line,number:'',destination,start,end:calls.at(-1)[1]})
+      pattern.forEach(([id,,d,headsign,pickup],i)=>{
+        if(pickup && i<pattern.length-1)
+          schedule.boards[metroNames.get(id)].push([start+d,service,line,'',headsign,path,i])
+      })
+    }
+  }
+  cacheKey=null
+}
+
 async function loadBoard(){
   try{
-    const response=await fetch('departures.json.gz?v=4')
+    const response=await fetch('departures.json.gz?v=6')
     if(!response.ok)throw Error(response.statusText)
     const stream=response.body.pipeThrough(new DecompressionStream('gzip'))
     schedule=await new Response(stream).json()
+    initUrban()
     indexTraffic()
     firstDay=civilDay(schedule.first)
     lastDay=civilDay(schedule.last)
     clockDate.min=schedule.first
     clockDate.max=schedule.last
+    changeService()
     update(chosen,following)
+    serviceFilter.disabled=false
   }catch(err){
     state='Timetable unavailable. Reload to try again.'
     console.error(err)
@@ -239,7 +344,7 @@ loadBoard()
 refreshDelays()
 setInterval(refreshDelays,20000)
 
-const stopName=name=>name.replace(/ \(togbus\)$/i,'').replace(/ St\.$/,'')
+const stopName=name=>name.replace(/\s*\((?:togbus|Metro|(?:Odense )?Letbane)\)$/i,'').replace(/ St\.$/,'')
 let linkDay,links
 function showLinks(path,midnight,stops,stamp){
   const panel=$('#trip-links')
@@ -249,12 +354,12 @@ function showLinks(path,midnight,stops,stamp){
     links=trainLinks(schedule,midnight/dayMinutes-firstDay)
     linkDay=midnight
   }
-  for(const {index,other,otherIndex,split} of links.get(path)||[]){
+  for(const {index,other,otherIndex,kind} of links.get(path)||[]){
     const stop=stops[index],calls=other.calls
     const place=call=>stopName(schedule.locations[call[0]][0])
     const service=other.line+other.number
-    const heading=(split?'Likely split at ':'Likely join at ')+stop.name
-    const detail=split && otherIndex===0
+    const heading='Likely '+kind+' at '+stop.name
+    const detail=otherIndex===0
       ?service+' to '+place(calls.at(-1))+' · departs '+stamp(calls[0][2])
       :service+' from '+place(calls[0])+' · arrives '+stamp(calls[otherIndex][1])
     const button=node('button','')
@@ -268,12 +373,12 @@ function showLinks(path,midnight,stops,stamp){
     stop.link=(stop.link?stop.link+' · ':'')+heading+' · '+detail
     const otherStops=journeyStops(calls)
     const route=journeyRoute(other.path,otherStops,false)
-    const endpoint=split && otherIndex===0?otherStops.at(-1):otherStops[0]
+    const endpoint=otherIndex===0?otherStops.at(-1):otherStops[0]
     const jump=node('button','View '+service+' stops ↓')
     jump.className='link-jump'
     panel.append(jump)
     linked.push({route,stops:otherStops,progress,endpoint,service,index,detail,jump,otherIndex,
-      el:summary,number:other.number,call:calls[otherIndex],outgoing:split && otherIndex===0})
+      el:summary,number:other.number,call:calls[otherIndex],outgoing:otherIndex===0})
   }
   return linked
 }
@@ -286,7 +391,8 @@ function journeyStops(calls){
   })
 }
 
-const stamp=m=>m==null?'—':hhmm(m%dayMinutes)+(m>=dayMinutes?' +'+Math.floor(m/dayMinutes):'')
+const stamp=m=>m==null?'—':hhmm((m%dayMinutes+dayMinutes)%dayMinutes)+
+  (m>=dayMinutes?' +'+Math.floor(m/dayMinutes):m<0?' −1':'')
 function refreshJourneyTimes(){
   const {linked,midnight}=journey
   let changed=false
@@ -305,7 +411,8 @@ function refreshJourneyTimes(){
     setTime(item.children[1],stamp(s.arrival),arrival)
     setTime(item.children[2],stamp(s.departure),departure)
     const late=i===0?departure:arrival
-    s.label=s.name+' · '+stamp(s.arrival??s.departure)+(late?' +'+late:'')+(i===0?' dep.':'')
+    s.timeLabel=s.name+' · '+stamp(s.arrival??s.departure)
+    s.label=s.timeLabel+(late?' +'+late:'')+(i===0?' dep.':'')
   })
   const hasDelay=$('#journey em')!==null
   $('#trip-date').textContent=shortDay.format(midnight*60000)+(hasDelay?' · DSB +min':' · Scheduled')
@@ -385,6 +492,7 @@ function leaveJourney(restore){
   journey=null
   $('#journey').hidden=true
   $('#station-board').hidden=false
+  classifyStations(Math.floor(chosen/dayMinutes))
   if(restore){
     map.setView(saved.center,saved.zoom,{animate:false})
     draw()
@@ -398,7 +506,6 @@ function leaveJourney(restore){
       board.focus({preventScroll:true})
     }
   }
-  classifyStations(Math.floor(chosen/dayMinutes))
 }
 $('#back').onclick=()=>leaveJourney(true)
 document.addEventListener('keydown',e=>{
@@ -439,7 +546,10 @@ function drawJourney(){
       if(points.some(q=>Math.abs(q.y-y)<24&&q.x>x-12&&q.x<x+w+12))continue
       if(placed.some(q=>Math.abs(q.y-y)<31&&q.x<x+w+4&&q.right>x-4))continue
       placed.push({x,y,right:x+w})
-      badge(s.point,label,'trip-label'+style,[-dx,13],()=>focusStop(i,trip))
+      const html=node('span','')
+      setTime(html,(branch && s===trip.endpoint?trip.service+' · ':'')+s.timeLabel,i===0?s.lateOut:s.lateIn)
+      if(i===0)html.append(' dep.')
+      badge(s.point,html,'trip-label'+style,[-dx,13],()=>focusStop(i,trip))
       break
     }
   }

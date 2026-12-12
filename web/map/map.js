@@ -8,8 +8,21 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
 }).addTo(map)
 L.control.scale({position:'bottomright',imperial:false}).addTo(map)
 const overlay=L.layerGroup().addTo(map)
+const urbanColors={metro:'#8055b4',tram:'#2179b0'}
+const urbanLines=[]
+function drawUrbanLines(box,z){
+  for(const {mode,points,bounds} of urbanLines){
+    if(activeServices.size && !activeServices.has(mode==='metro'?'M':'LT'))continue
+    if(!enabled(mode) || !box.intersects(bounds))continue
+    L.polyline(points,{color:urbanColors[mode],interactive:false,weight:Math.min(5,Math.max(2,z-11)),
+      opacity:journey ? .32 : .93,dashArray:'7 6',lineCap:'butt'}).addTo(overlay)
+  }
+}
 const markers=new Map(),vehicles=new Map()
 const stationClasses=new Map()
+const serviceFilter=$('#service-filter')
+const activeServices=new Set()
+const stationVisible=s=>!activeServices.size || stationClasses.has(s.name)
 const labelMeasure=document.createElement('canvas').getContext('2d')
 labelMeasure.font='bold 13px system-ui'
 const signalNames={AM:'Block signal','AM/DS':'Block signal',I:'Entry signal',VI:'Entry signal',U:'Exit signal',VU:'Exit signal',ETCS:'Section marker'}
@@ -18,10 +31,12 @@ let tracks=[],platforms=[],stations=[],current,selected
 let journey=null
 const enabled=id=>$('#'+id).checked
 const node=(tag,value)=>Object.assign(document.createElement(tag),{textContent:value})
+const stationLabel=name=>name.replace(/ \(Metro\)$| \(Letbane\)$/,'')
 function badge(at,text,style,offset,fn){
-  const html=node('span',text)
+  const html=typeof text==='string'?node('span',text):text
   const category=style==='station' && stationClasses.get(text)
   if(category){
+    html.textContent=stationLabel(text)
     const tag=node('b',category==='RE'?'Re':category)
     tag.className='service'
     tag.dataset.line=category
@@ -39,6 +54,7 @@ function choose(s){
   $('h1').textContent=s.name
   document.dispatchEvent(new Event('stationchange'))
   const list=$('#list')
+  list.hidden=!!s.mode
   list.replaceChildren(node('span',s.rails.length?'Tracks':'No nearby numbered tracks'))
   for(const t of s.rails){
     const button=node('button',t.num)
@@ -120,7 +136,7 @@ function draw(){
   overlay.clearLayers()
   window.drawTraffic?.()
   const z=map.getZoom(), box=map.getBounds().pad(.15)
-  if(current && !journey && !box.contains(current.center)){
+  if(current && !journey && (!box.contains(current.center) || !stationVisible(current))){
     current=selected=null
     $('section').hidden=true
   }
@@ -139,12 +155,13 @@ function draw(){
       pick(t)
     })
   }
+  drawUrbanLines(box,z)
   if(enabled('platform')&&z>=13) for(const p of platforms){
     if(!box.intersects(p.bounds))continue
     L.polygon(p.points,{color:'#bb7207',weight:1.3,fillColor:'#ffbf42',fillOpacity:.94,smoothFactor:.2})
       .bindTooltip(node('span','Platform · '+p.id)).on('click',()=>{
         const station=stations.find(s=>s.code===p.id?.split(' ')[0] && s.center.distanceTo(p.center)<1200)
-        if(station && current!==station)choose(station)
+        if(station && stationVisible(station) && current!==station)choose(station)
         else map.setView(p.center,Math.max(z,19))
       }).addTo(overlay)
   }
@@ -174,13 +191,20 @@ function draw(){
     return {x:p.x-half,right:p.x+half,y:p.y}
   })
   for(const s of stations){
+    if(!stationVisible(s))continue
+    if(s.mode==='metro' && !enabled('metro-stops'))continue
+    if(s.mode==='tram' && !enabled('tram'))continue
     if(!box.contains(s.center))continue
     const pt=map.latLngToContainerPoint(s.center)
-    if(z<15 && enabled('dots') && (z>=10 || !enabled('stops'))){
+    if(s.mode && z<11)continue
+    if(s.mode && enabled('dots')){
+      L.circleMarker(s.center,{color:urbanColors[s.mode],radius:4,weight:2,fillColor:'#fff',fillOpacity:1})
+        .bindTooltip(node('span',s.name)).on('click',()=>choose(s)).addTo(overlay)
+    }else if(z<15 && enabled('dots') && (z>=10 || !enabled('stops'))){
       L.circleMarker(s.center,{color:'#103848',radius:5,weight:2,fillColor:'#fff',fillOpacity:1}).on('click',()=>choose(s)).addTo(overlay)
     }
-    if(z<15 && enabled('stops')){
-      const width=Math.ceil(labelMeasure.measureText(s.name).width)+(stationClasses.has(s.name)?46:12)
+    if((z<15 || s.mode) && enabled('stops')){
+      const width=Math.ceil(labelMeasure.measureText(stationLabel(s.name)).width)+(stationClasses.has(s.name)?46:12)
       const gap=z<11?20:44
       const offset=[-9,width+9,-gap,width+gap].find(anchor=>{
         const left=pt.x-anchor,right=left+width
@@ -192,7 +216,7 @@ function draw(){
       if(z<10 && enabled('dots'))L.circleMarker(s.center,{color:'#103848',radius:4,weight:2,fillColor:'#fff',fillOpacity:1}).on('click',()=>choose(s)).addTo(overlay)
       badge(s.center,s.name,'station',[offset,13],()=>choose(s))
     }
-    if(z>=15 && enabled('stops') && s!==current)badge(s.center,s.name,'station',[40,Math.min(110,Math.max(58,2**(z-12)*2))],()=>choose(s))
+    if(!s.mode && z>=15 && enabled('stops') && s!==current)badge(s.center,s.name,'station',[40,Math.min(110,Math.max(58,2**(z-12)*2))],()=>choose(s))
   }
 }
 function init(data){
@@ -260,14 +284,15 @@ function init(data){
   if(location.hash==='#lillebaelt'){
     map.setView([55.511,9.7035],16,{animate:false})
     draw()
-  }else choose(stations.find(s=>s.name==='Middelfart'))
+  }else if(activeServices.size && !stationClasses.has('Middelfart'))draw()
+  else choose(stations.find(s=>s.name==='Middelfart'))
   map.on('moveend',draw)
 }
 const search=$('input[type=search]'), results=$('#results')
 let index=-1
 function find(){
   const q=search.value.trim().toLowerCase()
-  const matches=stations.filter(s=>s.name.toLowerCase().includes(q)||s.code?.toLowerCase()===q)
+  const matches=stations.filter(s=>stationVisible(s) && (s.name.toLowerCase().includes(q)||s.code?.toLowerCase()===q))
     .sort((a,b)=>Number(b.name.toLowerCase().startsWith(q))-Number(a.name.toLowerCase().startsWith(q))).slice(0,8)
   index=-1
   results.replaceChildren()
@@ -302,7 +327,7 @@ function toggle(open){
   $('#layers').setAttribute('aria-expanded',open)
 }
 $('#layers').onclick=()=>toggle($('aside').hidden)
-$('aside').onchange=draw
+$('aside').onchange=e=>{if(!serviceFilter.contains(e.target))draw()}
 $('#close').onclick=clearStation
 $('#plus').onclick=()=>map.zoomIn()
 $('#minus').onclick=()=>map.zoomOut()
