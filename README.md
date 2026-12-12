@@ -31,7 +31,9 @@ The time slider does not replay historical updates. A static preview works
 without the delay service.
 
 The desktop odometer tracks the latest DSB report of a new or increased
-arrival or departure delay in whole minutes. Improvements do not reset it.
+arrival or departure delay in whole minutes. The first snapshot uses the
+report age. Subsequent updates reset the timer when the browser receives
+them. Improvements do not reset it.
 It covers all services in the delay feed, independent of map filters. Repeated
 values, cancellations and stale forecasts expiring do not reset it. The delays
 worker streams the report and server timestamps at `/map/activity` over the

@@ -64,7 +64,6 @@
     clearTimeout(retry)
     cancelAnimationFrame(frame)
     panel.hidden=true
-    completed=0
     firstPaint=true
   }
   function reconnect(){
@@ -80,11 +79,11 @@
       const [last,serverNow]=JSON.parse(event.data)
       clearTimeout(watchdog)
       watchdog=setTimeout(reconnect,12000)
-      if(!last || last===completed)return
-      // Use server age and a monotonic clock, independent of the map slider
-      // and the user's wall clock. Heartbeats never trigger a reset.
-      origin=performance.now()-Math.max(0,serverNow-last)
-      if(completed && !reducedMotion.matches){
+      if(!last || (last===completed && !panel.hidden))return
+      // Seed the initial snapshot once. Start live updates at browser receipt
+      // and keep the same clock when reconnecting to an unchanged report.
+      if(last!==completed)origin=performance.now()-(completed ? 0 : Math.max(0,serverNow-last))
+      if(!panel.hidden && !reducedMotion.matches){
         panel.animate([{backgroundColor:'#b9f4e3',transform:'scale(1.025)'},{backgroundColor:'white',transform:'none'}],
           {duration:420,easing:'ease-out'})
       }
