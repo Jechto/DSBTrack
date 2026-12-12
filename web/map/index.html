@@ -5,7 +5,7 @@
 <title>Track map · DSBTrack</title>
 <link rel="stylesheet" href="leaflet.css">
 <meta name="color-scheme" content="only light">
-<link rel="stylesheet" href="map.css?v=9">
+<link rel="stylesheet" href="map.css?v=11">
 <link rel="stylesheet" href="board.css?v=13">
 <div id="map" aria-label="Danish railway map"></div>
 <header>
@@ -74,7 +74,12 @@
   <div class="trip-row trip-head"><strong id="trip-date"></strong><span>Arrival</span><span>Depart</span></div>
   <div id="calls" aria-label="Scheduled stops"></div>
 </div></section>
+<div id="activity" hidden title="Time since DSB last reported a new or increased arrival or departure delay across the network">
+  <div class="activity-caption">Last delay</div>
+  <div class="odometer" role="timer" aria-label="Time since last delay" aria-live="off"></div>
+</div>
 <div id="status" role="status">Loading railway map…</div>
 <script src="leaflet.js"></script><script src="map.js?v=12"></script>
 <script src="route.js?v=7"></script><script src="links.js?v=4"></script><script src="traffic.js?v=4"></script><script src="departures.js?v=19"></script>
+<script src="activity.js?v=3"></script>
 </html>

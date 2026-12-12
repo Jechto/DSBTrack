@@ -30,6 +30,13 @@ An unmarked time is the published schedule and does not guarantee punctuality.
 The time slider does not replay historical updates. A static preview works
 without the delay service.
 
+The desktop odometer tracks the latest DSB report of a new or increased
+arrival or departure delay in whole minutes. Improvements do not reset it.
+It covers all services in the delay feed, independent of map filters. Repeated
+values, cancellations and stale forecasts expiring do not reset it. The delays
+worker streams the report and server timestamps at `/map/activity` over the
+internal activity network. Grafana continues to track every completed message.
+
 ## Deployment
 
 Push reviewed changes to main. The VPS checks GitHub every two minutes. It builds changed revisions with Docker Compose and records the commit only after the containers pass their health checks. A failed startup triggers an attempt to restore the previous Compose release. Revert a bad commit on main for a lasting rollback. Database migrations and removed services need separate handling.

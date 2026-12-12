@@ -45,12 +45,13 @@ type delayIndex map[string]delayReport
 
 // Deliveries are partial. Merge each event independently, including on-time
 // corrections, and ignore older deliveries when Kafka replays a duplicate.
-func (index delayIndex) merge(body []byte, zone *time.Location) error {
+func (index delayIndex) merge(body []byte, zone *time.Location) (int64, error) {
+	var latest int64
 	var envelope struct {
 		Trips []siriJourney `xml:"ServiceDelivery>EstimatedTimetableDelivery>EstimatedJourneyVersionFrame>EstimatedVehicleJourney"`
 	}
 	if err := xml.Unmarshal(body, &envelope); err != nil {
-		return err
+		return 0, err
 	}
 	for _, trip := range envelope.Trips {
 		number := strings.TrimLeft(trip.Number, "0")
@@ -66,7 +67,8 @@ func (index delayIndex) merge(body []byte, zone *time.Location) error {
 					return
 				}
 				key := number + "/" + strings.TrimLeft(call.Stop, "0") + "/" + aimed.In(zone).Format("2006-01-02T15:04") + "/" + kind
-				if index[key].reported.After(trip.Reported) {
+				previous := index[key]
+				if previous.reported.After(trip.Reported) {
 					return
 				}
 				expiry := trip.Reported.Add(20 * time.Minute)
@@ -80,6 +82,11 @@ func (index delayIndex) merge(body []byte, zone *time.Location) error {
 				if !trip.Cancelled && !call.Cancelled && !expected.IsZero() &&
 					(!actual.IsZero() || (!trip.Inaccurate && !call.Inaccurate)) {
 					minutes = expected.Unix()/60 - aimed.Unix()/60
+					// Compare the minute offsets shown on the map. Missing or
+					// cancelled calls, expiry and repeated reports are not revisions.
+					if minutes > max(previous.minutes, 0) {
+						latest = max(latest, trip.Reported.UnixMilli())
+					}
 				}
 				index[key] = delayReport{trip.Reported, expiry, minutes}
 			}
@@ -87,7 +94,7 @@ func (index delayIndex) merge(body []byte, zone *time.Location) error {
 			save("d", call.Departure, call.ExpectedOut, call.ActualOut)
 		}
 	}
-	return nil
+	return latest, nil
 }
 
 func (index delayIndex) snapshot(now time.Time) map[string]int64 {
@@ -118,6 +125,8 @@ func runDelays(ctx context.Context) error {
 	}
 	defer client.Close()
 	index := make(delayIndex)
+	var changes delayActivity
+	changes.listen()
 	var next time.Time
 	for ctx.Err() == nil {
 		poll, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -127,8 +136,10 @@ func runDelays(ctx context.Context) error {
 			return batch.Errors()[0].Err
 		}
 		batch.EachRecord(func(r *kgo.Record) {
-			if err := index.merge(r.Value, zone); err != nil {
+			if changed, err := index.merge(r.Value, zone); err != nil {
 				log.Printf("Skipped invalid SIRI at offset %d", r.Offset)
+			} else if changed > changes.latest.Load() {
+				changes.latest.Store(changed)
 			}
 		})
 		now := time.Now()

@@ -6,6 +6,7 @@ services:
       - delay-data:/reports:ro
     restart: unless-stopped
     networks:
+      activity: {}
       proxy:
         aliases: [dsbtrack-web]
     read_only: true
@@ -96,7 +97,7 @@ services:
     pull_policy: never
     command: ["-delays"]
     restart: unless-stopped
-    networks: [feed]
+    networks: [feed, activity]
     depends_on:
       kafka:
         condition: service_healthy
@@ -209,6 +210,8 @@ services:
       driver: local
 
 networks:
+  activity:
+    internal: true
   feed: {}
   monitoring:
     internal: true

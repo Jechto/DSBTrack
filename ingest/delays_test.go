@@ -25,7 +25,7 @@ func TestDelayIndex(t *testing.T) {
 	index := make(delayIndex)
 	merge := func(body string) {
 		t.Helper()
-		if err := index.merge([]byte(body), zone); err != nil {
+		if _, err := index.merge([]byte(body), zone); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -47,4 +47,41 @@ func TestDelayIndex(t *testing.T) {
 	if index.snapshot(now.Add(time.Hour))["2348/8600223/2026-12-13T00:20/a"] != 3 {
 		t.Fatal("recorded arrival missed midnight in Copenhagen")
 	}
+}
+
+func TestLastDelayFilter(t *testing.T) {
+	index := make(delayIndex)
+	check := func(second int, expected string, changed bool) {
+		t.Helper()
+		stamp := time.Date(2026, 12, 12, 15, 10, second, 0, time.UTC)
+		body := "<Siri><ServiceDelivery><EstimatedTimetableDelivery><EstimatedJourneyVersionFrame>" +
+			"<EstimatedVehicleJourney><RecordedAtTime>" + stamp.Format(time.RFC3339) + "</RecordedAtTime>" +
+			"<TrainNumbers><TrainNumberRef>63</TrainNumberRef></TrainNumbers><OperatorRef>DSB</OperatorRef>" +
+			"<EstimatedCalls><EstimatedCall><StopPointRef>42</StopPointRef>" +
+			"<AimedArrivalTime>2026-12-12T16:00:00Z</AimedArrivalTime>" + expected +
+			"</EstimatedCall></EstimatedCalls></EstimatedVehicleJourney>" +
+			"</EstimatedJourneyVersionFrame></EstimatedTimetableDelivery></ServiceDelivery></Siri>"
+		got, err := index.merge([]byte(body), time.UTC)
+		var want int64
+		if changed {
+			want = stamp.UnixMilli()
+		}
+		if err != nil || got != want {
+			t.Fatalf("got %d, want %d, error %v", got, want, err)
+		}
+	}
+	const onTime = "<ExpectedArrivalTime>2026-12-12T16:00:00Z</ExpectedArrivalTime>"
+	const late = "<ExpectedArrivalTime>2026-12-12T16:04:00Z</ExpectedArrivalTime>"
+	check(1, onTime, false)
+	check(2, late, true)
+	check(3, late, false)
+	check(4, "<ExpectedArrivalTime>2026-12-12T16:04:30Z</ExpectedArrivalTime>", false)
+	check(5, "<ExpectedArrivalTime>2026-12-12T16:02:00Z</ExpectedArrivalTime>", false)
+	check(4, late, false)
+	check(6, onTime, false)
+	check(7, late, true)
+	check(8, "<Cancellation>true</Cancellation>", false)
+	check(9, late, true)
+	check(10, "<ExpectedArrivalTime>2026-12-12T16:05:00Z</ExpectedArrivalTime>", true)
+	check(11, "", false)
 }

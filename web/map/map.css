@@ -79,3 +79,13 @@ aside input:focus-visible{outline:2px solid teal}
 .infra-id span{display:block}
 .track-id{color:#103848}
 .signal-id{color:#602496}
+
+#activity{position:fixed;right:20px;bottom:59px;z-index:900;background:white;border-radius:12px;padding:9px 12px 11px;box-shadow:0 3px 15px #132f4226;pointer-events:none}
+.activity-caption{display:flex;align-items:center;gap:6px;margin-bottom:6px;color:#46616b;font:700 10px system-ui;letter-spacing:1.2px;text-transform:uppercase}
+.activity-caption:before{content:'';width:7px;height:7px;border-radius:50%;background:#087c80}
+.odometer{display:flex;align-items:center;gap:2px;color:#45616d;font:700 16px/24px ui-monospace,monospace}
+.odometer span{position:relative;overflow:hidden;perspective:55px;min-width:16px;text-align:center;padding:0 2px;color:white;border-radius:3px;background:linear-gradient(#254956,#143645 48%,#0b2734 50%,#143645 54%,#244854)}
+.odometer b{display:block;font-weight:inherit}
+.odometer b[aria-hidden]{position:absolute;inset:0;opacity:0}
+.odometer span:nth-child(n+5){color:#9ff3df}
+@media(max-width:850px){#activity{display:none}}
