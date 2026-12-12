@@ -19,11 +19,13 @@ function indexRails(){
   }
 }
 
+const railMatchMeters=50
 function nearestRail(point,previous){
   const scale=Math.cos(point.lat*Math.PI/180)
-  let best=36,match={point}
-  for(let x=Math.floor((point.lng-.0006)*250);x<=Math.floor((point.lng+.0006)*250);x++){
-    for(let y=Math.floor((point.lat-.00033)*250);y<=Math.floor((point.lat+.00033)*250);y++){
+  const latMargin=railMatchMeters/111320,lngMargin=latMargin/scale
+  let best=Infinity,match={point}
+  for(let x=Math.floor((point.lng-lngMargin)*250);x<=Math.floor((point.lng+lngMargin)*250);x++){
+    for(let y=Math.floor((point.lat-latMargin)*250);y<=Math.floor((point.lat+latMargin)*250);y++){
       for(const {track,i,a,b} of railCells.get(cellKey(x,y))||[]){
         const dx=(b.lng-a.lng)*scale,dy=b.lat-a.lat
         const u=(point.lng-a.lng)*scale,v=point.lat-a.lat
@@ -31,7 +33,7 @@ function nearestRail(point,previous){
         // Prefer continuing along one rail when parallel tracks are equally close.
         const distance=Math.hypot(u-dx*fraction,v-dy*fraction)*111320
         const score=distance+(previous && previous!==track?5:0)
-        if(score>=best)continue
+        if(distance>railMatchMeters || score>=best)continue
         best=score
         match={track,i,point:L.latLng(a.lat+fraction*dy,a.lng+fraction*dx/scale)}
       }
