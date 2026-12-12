@@ -23,6 +23,7 @@ function choose(s){
   selected=null
   $('section').hidden=false
   $('h1').textContent=s.name
+  document.dispatchEvent(new Event('stationchange'))
   const list=$('#list')
   list.replaceChildren(node('span',s.rails.length?'Tracks':'No nearby numbered tracks'))
   for(const t of s.rails){
@@ -68,7 +69,11 @@ function draw(){
   if(enabled('platform')&&z>=13) for(const p of platforms){
     if(!box.intersects(p.bounds))continue
     L.polygon(p.points,{color:'#bb7207',weight:1.3,fillColor:'#ffbf42',fillOpacity:.94,smoothFactor:.2})
-      .bindTooltip(node('span','Platform · '+p.id)).on('click',()=>map.setView(p.center,Math.max(z,19))).addTo(overlay)
+      .bindTooltip(node('span','Platform · '+p.id)).on('click',()=>{
+        const station=stations.find(s=>s.code===p.id?.split(' ')[0] && s.center.distanceTo(p.center)<1200)
+        if(station && current!==station)choose(station)
+        else map.setView(p.center,Math.max(z,19))
+      }).addTo(overlay)
   }
   if(enabled('blocks') && z>=12){
     for(const {at,labels} of markers.values()){
@@ -92,7 +97,7 @@ function draw(){
       L.circleMarker(s.center,{color:'#103848',radius:5,weight:2,fillColor:'#fff',fillOpacity:1}).on('click',()=>choose(s)).addTo(overlay)
       badge(s.center,s.name,'station',[-9,13],()=>choose(s))
     }
-    if(z>=15 && enabled('stops') && z<19 && s!==current)badge(s.center,s.name,'station',[40,Math.max(58,2**(z-12)*2)],()=>choose(s))
+    if(z>=15 && enabled('stops') && s!==current)badge(s.center,s.name,'station',[40,Math.min(110,Math.max(58,2**(z-12)*2))],()=>choose(s))
     if(z>=16 && enabled('numbers')&&enabled('rail')){
       for(const t of s.rails){
         const p=map.latLngToContainerPoint(t.anchor)

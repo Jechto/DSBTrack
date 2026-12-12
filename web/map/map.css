@@ -28,14 +28,13 @@ i{width:20px;height:4px;border-radius:2px;display:inline-block;background:#08787
 .gold{background:#ffbf49;height:10px;border:1px solid #c48310}
 .block{width:10px;height:10px;margin:0 5px;border-radius:50%;background:#6936bc}
 .block-info{font:13px/1.5 system-ui;color:#122d39;white-space:pre-line;max-height:180px;overflow:auto}
-section{bottom:32px;left:20px;padding:19px 22px 21px;min-width:247px;max-width:min(360px,90vw);background:#102e3a;color:white}
-small{font:600 10px ui-monospace,monospace;letter-spacing:1.7px;color:#99cfcd}
+section{bottom:32px;left:20px;padding:19px 22px 21px;min-width:247px;max-width:min(360px,90vw)}
+small{font:600 10px ui-monospace,monospace;letter-spacing:1.7px;color:#087479}
 h1{font-size:25px;letter-spacing:-.8px;margin:4px 26px 13px 0}
-#close{position:absolute;right:9px;top:8px;font-size:21px;color:#b8cacf}
-section button:hover{background:#ffffff24}
-#list{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;color:#d0dee1;max-height:120px;overflow:auto}
-#list button{border:1px solid #ffffff50;min-width:31px;height:30px;font-weight:bold;color:white}
-#list button.selected{background:#ffbf49;color:#102e3a}
+#close{position:absolute;right:9px;top:8px;font-size:21px;color:#526a73}
+#list{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;color:#526a73;max-height:120px;overflow:auto}
+#list button{border:1px solid #cad9db;min-width:31px;height:30px;font-weight:bold;color:#122d39}
+#list button.selected{background:#087479;border-color:#087479;color:white}
 #status{top:46%;left:50%;transform:translateX(-50%);padding:14px 20px}
 .leaflet-tooltip{font:600 13px system-ui;border:none;border-radius:7px;padding:7px 10px;color:#122d39}
 .station,.number{width:max-content!important;height:auto!important;white-space:nowrap;font:bold 13px system-ui;background:white;border-radius:7px;padding:4px 8px;box-shadow:0 1px 5px #132f4233;color:#123440}

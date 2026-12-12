@@ -2,6 +2,16 @@
 
 Independent Danish rail delay project. The public page at https://dsb.jechto.com has a web health endpoint at /healthz. A private [Go ingester](ingest/README.md) forwards Azure Service Bus messages to a single Kafka broker with 365-day retention. The web endpoint checks only the website.
 
+## Track map
+
+Open `/map/` to browse the railway and scheduled passenger departures. Run
+`python ops/railmap.py` to refresh Banedanmark geometry and `python ops/departures.py`
+to refresh the bundled [Rejseplanen GTFS](https://www.rejseplanen.info/labs/GTFS.zip)
+timetable. The latter also accepts a local ZIP path. Review unmatched stops and
+the reported date range before committing the new snapshot. Refresh before
+the last date to keep Now available. The map uses Copenhagen time and scheduled
+departures, including trips running past midnight. It does not replay live updates.
+
 ## Deployment
 
 Push reviewed changes to main. The VPS checks GitHub every two minutes. It builds changed revisions with Docker Compose and records the commit only after the containers pass their health checks. A failed startup triggers an attempt to restore the previous Compose release. Revert a bad commit on main for a lasting rollback. Database migrations and removed services need separate handling.
