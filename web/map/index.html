@@ -5,8 +5,8 @@
 <title>Track map · DSBTrack</title>
 <link rel="stylesheet" href="leaflet.css">
 <meta name="color-scheme" content="only light">
-<link rel="stylesheet" href="map.css?v=2">
-<link rel="stylesheet" href="board.css?v=2">
+<link rel="stylesheet" href="map.css?v=9">
+<link rel="stylesheet" href="board.css?v=9">
 <div id="map" aria-label="Danish railway map"></div>
 <header>
   <a href="/" aria-label="DSBTrack home"><svg width="30" height="30" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#ed593c"/><path d="M10 6v20m12-20v6c0 6-12 5-12 12M22 26v-5" stroke="white" fill="none" stroke-width="3" stroke-linecap="round"/></svg>DSBTrack</a>
@@ -32,19 +32,32 @@
 </nav>
 <aside hidden>
 <b>Map layers</b>
+<label><i class="train-key"></i>Train estimates<input type="checkbox" checked id="trains"></label>
+<p>Timetable positions · dashed where tracks are unknown</p>
+<label>Station pills<input type="checkbox" checked id="stops"></label>
+<label>Station dots<input type="checkbox" checked id="dots"></label>
 <label><i></i>Rail tracks<input type="checkbox" checked id="rail"></label>
 <label><i class="side"></i>Sidings<input type="checkbox" checked id="sidings"></label>
 <label><i class="gold"></i>Platforms<input type="checkbox" checked id="platform"></label>
-<label><i class="block"></i>Block markers<input type="checkbox" checked id="blocks"></label>
-<label>Track numbers<input type="checkbox" checked id="numbers"></label>
-<label>Stations<input type="checkbox" checked id="stops"></label>
+<label><i class="block"></i>Signals &amp; blocks<input type="checkbox" checked id="blocks"></label>
+<label>Track IDs · SporNr<input type="checkbox" id="numbers"></label>
+<label>Signal IDs · SignalNr<input type="checkbox" id="signal-ids"></label>
+<p>Zoom in to level 15 for track IDs and 12 for signal IDs.</p>
 </aside>
 <section hidden><button id="close" aria-label="Close station">×</button>
-<small>STATION</small><h1></h1>
+<div id="station-board"><small>STATION</small><h1></h1>
 <div class="board-title">Scheduled departures <a href="https://www.rejseplanen.dk/" target="_blank" rel="noopener">Rejseplanen ↗</a></div>
 <div id="departures" tabindex="0" aria-label="Scheduled departures"></div>
-<div id="list"></div></section>
+<div id="list"></div></div>
+<div id="journey" hidden>
+  <button id="back">‹ Departures</button>
+  <h2 id="trip-title"></h2>
+  <div id="trip-progress" title="Based on scheduled stop times and route distance"></div>
+  <div id="trip-links"></div>
+  <div class="trip-row trip-head"><strong id="trip-date"></strong><span>Arrival</span><span>Depart</span></div>
+  <div id="calls" aria-label="Scheduled stops"></div>
+</div></section>
 <div id="status" role="status">Loading railway map…</div>
-<script src="leaflet.js"></script><script src="map.js"></script>
-<script src="departures.js"></script>
+<script src="leaflet.js"></script><script src="map.js?v=9"></script>
+<script src="route.js?v=5"></script><script src="links.js?v=2"></script><script src="traffic.js?v=1"></script><script src="departures.js?v=14"></script>
 </html>

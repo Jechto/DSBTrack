@@ -28,6 +28,7 @@ type config struct {
 var peek = flag.Bool("peek", false, "inspect one message without publishing or completing it")
 
 var netex = flag.Bool("netex", false, "refresh the DSB rail timetable daily")
+var delays = flag.Bool("delays", false, "publish recent DSB stop delays for the map")
 var netexOnce = flag.Bool("netex-once", false, "refresh the DSB rail timetable once")
 var netexImport = flag.String("netex-import", "", "import one NeTEx ZIP and exit")
 
@@ -36,7 +37,9 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	var err error
-	if *netex || *netexOnce || *netexImport != "" {
+	if *delays {
+		err = runDelays(ctx)
+	} else if *netex || *netexOnce || *netexImport != "" {
 		err = runTimetable(ctx, *netexOnce, *netexImport)
 	} else {
 		err = run(ctx)

@@ -2,6 +2,8 @@ name: dsbtrack
 services:
   web:
     build: ./web
+    volumes:
+      - delay-data:/reports:ro
     restart: unless-stopped
     networks:
       proxy:
@@ -86,6 +88,25 @@ services:
         read_only: true
         bind:
           create_host_path: false
+    logging:
+      driver: local
+
+  delays:
+    image: dsbtrack-ingest
+    pull_policy: never
+    command: ["-delays"]
+    restart: unless-stopped
+    networks: [feed]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    mem_limit: 192m
+    environment:
+      GOMEMLIMIT: 130MiB
+    read_only: true
+    cap_drop: [ALL]
+    volumes:
+      - delay-data:/output
     logging:
       driver: local
 
@@ -196,5 +217,6 @@ networks:
     name: dsbtrack-proxy
 
 volumes:
+  delay-data:
   prometheus-data:
   grafana-data:

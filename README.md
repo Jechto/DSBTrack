@@ -10,7 +10,23 @@ to refresh the bundled [Rejseplanen GTFS](https://www.rejseplanen.info/labs/GTFS
 timetable. The latter also accepts a local ZIP path. Review unmatched stops and
 the reported date range before committing the new snapshot. Refresh before
 the last date to keep Now available. The map uses Copenhagen time and scheduled
-departures, including trips running past midnight. It does not replay live updates.
+departures, including trips running past midnight. Route progress follows
+scheduled times. The train layer estimates positions every five seconds in Now
+mode and follows the selected minute when browsing. It interpolates between
+timetabled stops, holds during station calls, and uses dashed markers for
+replacement buses and positions without matching rails. Positions do not use
+GPS or reported delays. Select a numbered group to choose a service.
+Likely train joins and splits are inferred from the timetable.
+
+The `delays` service independently reads the last six hours of `dsb.raw` on
+startup and follows new DSB SIRI messages. It publishes only positive minute
+offsets to a shared volume that nginx serves read-only at `/map/delays.json`.
+The browser refreshes every 20 seconds. Each match requires a train number,
+stop ID, local scheduled date and minute, and arrival or departure event.
+DSB estimates expire after 20 minutes and recorded calls after six hours.
+An unmarked time is the published schedule and does not guarantee punctuality.
+The time slider does not replay historical updates. A static preview works
+without the delay service.
 
 ## Deployment
 

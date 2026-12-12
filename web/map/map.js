@@ -8,17 +8,31 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
 }).addTo(map)
 L.control.scale({position:'bottomright',imperial:false}).addTo(map)
 const overlay=L.layerGroup().addTo(map)
-const markers=new Map()
+const markers=new Map(),vehicles=new Map()
+const stationClasses=new Map()
+const labelMeasure=document.createElement('canvas').getContext('2d')
+labelMeasure.font='bold 13px system-ui'
 const signalNames={AM:'Block signal','AM/DS':'Block signal',I:'Entry signal',VI:'Entry signal',U:'Exit signal',VU:'Exit signal',ETCS:'Section marker'}
 const latlng=([x,y])=>L.latLng(y,x)
 let tracks=[],platforms=[],stations=[],current,selected
+let journey=null
 const enabled=id=>$('#'+id).checked
 const node=(tag,value)=>Object.assign(document.createElement(tag),{textContent:value})
 function badge(at,text,style,offset,fn){
-  const icon=L.divIcon({className:style,html:node('span',text),iconAnchor:offset})
+  const html=node('span',text)
+  const category=style==='station' && stationClasses.get(text)
+  if(category){
+    const tag=node('b',category==='RE'?'Re':category)
+    tag.className='service'
+    tag.dataset.line=category
+    html.prepend(tag)
+    html.title=text+' · Highest scheduled service on '+$('#date').value+' · '+category
+  }
+  const icon=L.divIcon({className:style,html,iconAnchor:offset})
   L.marker(at,{icon,keyboard:false}).on('click',fn).addTo(overlay)
 }
 function choose(s){
+  if(journey)leaveJourney(false)
   current=s
   selected=null
   $('section').hidden=false
@@ -40,14 +54,73 @@ function pick(t){
   draw()
 }
 function clearStation(){
+  if(journey)leaveJourney(false)
   current=selected=null
   $('section').hidden=true
   draw()
 }
+// Clip before placing IDs so long stretches still get a label between stations.
+function drawInfrastructureIds(visible,z,box){
+  const showTracks=enabled('numbers') && z>=15
+  const showSignals=enabled('signal-ids') && z>=12
+  if(!showTracks && !showSignals)return
+  const size=map.getSize(),bounds=L.bounds([0,0],size)
+  const taken=[]
+  function angleAt(track,i){
+    const a=map.project(track.points[i-1]),b=map.project(track.points[i])
+    // Keep text upright even when the source geometry runs right to left.
+    const angle=Math.atan2(b.y-a.y,b.x-a.x)
+    return angle>Math.PI/2?angle-Math.PI:angle<-Math.PI/2?angle+Math.PI:angle
+  }
+  function label(p,text,style,angle,offset=11){
+    const w=4+text.length*7
+    const cos=Math.cos(angle),sin=Math.sin(angle)
+    const x=p.x+offset*sin,y=p.y-offset*cos
+    const dx=(w*cos+14*Math.abs(sin))/2,dy=(14*cos+w*Math.abs(sin))/2
+    if(x<dx || x>size.x-dx || y<dy || y>size.y-dy)return false
+    if(taken.some(r=>{
+      const u=r.x-x,v=r.y-y
+      if(Math.abs(u)>=r.dx+dx+3 || Math.abs(v)>=r.dy+dy+3)return false
+      // Check clearance perpendicular to the rail for parallel diagonal labels.
+      return Math.abs(v*cos-u*sin)<17+Math.abs(Math.sin(r.angle-angle))*r.w/2
+    }))return false
+    taken.push({x,y,dx,dy,angle,w})
+    const html=node('span',text)
+    html.style.transform='rotate('+angle+'rad)'
+    const icon=L.divIcon({className:'infra-id '+style,html,iconSize:[w,14]})
+    L.marker(map.containerPointToLatLng([x,y]),{icon,interactive:false,keyboard:false,zIndexOffset:-500}).addTo(overlay)
+    return true
+  }
+  if(showSignals && !railCells.size)indexRails()
+  const signals=showSignals?[...markers.values()].filter(m=>m.ids.length && box.contains(m.at)):[]
+  for(const {at,ids} of signals.sort((a,b)=>b.at.lat-a.at.lat)){
+    const p=map.latLngToContainerPoint(at)
+    const {track,i}=nearestRail(at)
+    const angle=track?angleAt(track,i):0
+    const text=ids.join(' / ')
+    if(!label(p,text,'signal-id',angle,14))label(p,text,'signal-id',angle,-14)
+  }
+  if(!showTracks)return
+  for(const t of visible){
+    if(!t.num)continue
+    const candidates=[]
+    let a=map.latLngToContainerPoint(t.points[0])
+    for(let i=1;i<t.points.length;i++){
+      const b=map.latLngToContainerPoint(t.points[i])
+      const segment=L.LineUtil.clipSegment(a,b,bounds)
+      if(segment)candidates.push({p:segment[0].add(segment[1]).divideBy(2),i})
+      a=b
+    }
+    const center=size.divideBy(2)
+    candidates.sort((a,b)=>a.p.distanceTo(center)-b.p.distanceTo(center))
+    candidates.some(({p,i})=>label(p,'Spor '+t.num,'track-id',angleAt(t,i)))
+  }
+}
 function draw(){
   overlay.clearLayers()
+  window.drawTraffic?.()
   const z=map.getZoom(), box=map.getBounds().pad(.15)
-  if(current && !box.contains(current.center)){
+  if(current && !journey && !box.contains(current.center)){
     current=selected=null
     $('section').hidden=true
   }
@@ -55,10 +128,10 @@ function draw(){
   const visible=tracks.filter(t=>box.intersects(t.bounds) && (t.side?enabled('sidings')&&z>=13:enabled('rail')))
   const width=Math.max(2,Math.min(8,2**(z-16)*1.5))
   for(const t of visible){
-    const active=t===selected
+    const active=!journey && t===selected
     const path=L.polyline(z<11?t.simple:t.points,{
-      color:active?'#ed4e29':t.side?'#71818d':'#087479',opacity:active?1:t.side?.82:.97,
-      weight:active?width+3:t.side?width*.55:width,interactive:z>=14,smoothFactor:.5
+      color:active?'#ed4e29':t.side?'#71818d':'#087479',opacity:journey ? .4 : active?1:t.side?.82:.97,
+      weight:active?width+3:t.side?width*.55:width,interactive:!journey&&z>=14,smoothFactor:.5
     }).addTo(overlay)
     if(z>=14) path.bindTooltip(node('span','Track '+t.num+' · '+t.type),{sticky:true}).on('click',e=>{
       L.DomEvent.stopPropagation(e)
@@ -87,31 +160,46 @@ function draw(){
         .bindPopup(details,{minWidth:215,autoPan:false}).addTo(overlay)
     }
   }
-  const occupied=[]
+  drawInfrastructureIds(visible,z,box)
+  if(journey){
+    for(const link of journey.linked)drawRoute(link.route,z,true)
+    drawRoute(journey.route,z)
+    updateProgress()
+    drawJourney()
+    return
+  }
+  const occupied=Array.from(vehicles.values(),marker=>{
+    const p=map.latLngToContainerPoint(marker.getLatLng())
+    const half=z<11?11:35
+    return {x:p.x-half,right:p.x+half,y:p.y}
+  })
   for(const s of stations){
     if(!box.contains(s.center))continue
     const pt=map.latLngToContainerPoint(s.center)
-    if(z<15 && enabled('stops')){
-      if(occupied.some(o=>Math.abs(o.x-pt.x)<125 && Math.abs(o.y-pt.y)<33))continue
-      occupied.push(pt)
+    if(z<15 && enabled('dots') && (z>=10 || !enabled('stops'))){
       L.circleMarker(s.center,{color:'#103848',radius:5,weight:2,fillColor:'#fff',fillOpacity:1}).on('click',()=>choose(s)).addTo(overlay)
-      badge(s.center,s.name,'station',[-9,13],()=>choose(s))
+    }
+    if(z<15 && enabled('stops')){
+      const width=Math.ceil(labelMeasure.measureText(s.name).width)+(stationClasses.has(s.name)?46:12)
+      const gap=z<11?20:44
+      const offset=[-9,width+9,-gap,width+gap].find(anchor=>{
+        const left=pt.x-anchor,right=left+width
+        if(occupied.some(o=>o.x<right+4 && left<o.right+4 && Math.abs(o.y-pt.y)<30))return false
+        occupied.push({x:left,y:pt.y,right})
+        return true
+      })
+      if(offset===undefined)continue
+      if(z<10 && enabled('dots'))L.circleMarker(s.center,{color:'#103848',radius:4,weight:2,fillColor:'#fff',fillOpacity:1}).on('click',()=>choose(s)).addTo(overlay)
+      badge(s.center,s.name,'station',[offset,13],()=>choose(s))
     }
     if(z>=15 && enabled('stops') && s!==current)badge(s.center,s.name,'station',[40,Math.min(110,Math.max(58,2**(z-12)*2))],()=>choose(s))
-    if(z>=16 && enabled('numbers')&&enabled('rail')){
-      for(const t of s.rails){
-        const p=map.latLngToContainerPoint(t.anchor)
-        if(occupied.some(o=>Math.abs(o.x-p.x)<38 && Math.abs(o.y-p.y)<29))continue
-        occupied.push(p)
-        badge(t.anchor,t.num,'number'+(t===selected?' picked':''),[13,13],()=>pick(t))
-      }
-    }
   }
 }
 function init(data){
   for(const [kind,id,track,place,km,pos] of data.markers){
     const key=pos.join(',')
-    if(!markers.has(key))markers.set(key,{at:latlng(pos),labels:[]})
+    if(!markers.has(key))markers.set(key,{at:latlng(pos),labels:[],ids:[]})
+    if(kind!=='ETCS' && id)markers.get(key).ids.push(kind+' '+id)
     const name=kind==='ETCS'?id:[signalNames[kind],kind,id].filter(Boolean).join(' ')
     markers.get(key).labels.push([name,track&&kind!=='ETCS'?'Track '+track:null,place,
       km!=null?'km '+km.toFixed(3):null].filter(Boolean).join(' · '))

@@ -12,14 +12,63 @@
 #ticks{justify-content:space-between;width:100%;color:#526a73;font-size:10px;white-space:nowrap}
 #ticks span:nth-child(2){font-weight:600}
 #timeline input:focus-visible{outline:2px solid teal}
-section{width:360px;background:#fff;color:#122d39}
+section{width:clamp(430px,44vw,510px);max-width:calc(100vw - 40px);background:#fff;color:#122d39}
+@media(min-width:851px){
+  section{padding:22px 26px 24px}
+  #station-board .departure{gap:15px;min-height:46px;font-size:14px}
+  #station-board #departures{max-height:min(35vh,276px)}
+  #journey .trip-row{grid-template-columns:minmax(0,1fr) 78px 78px;min-height:43px}
+}
 .board-title{justify-content:space-between;font-size:13px;font-weight:600;padding-bottom:10px}
 .board-title a{color:#087479;font-size:11px;font-weight:500;text-decoration:none}
 #departures{max-height:min(30vh,240px);overflow:auto;overscroll-behavior:contain;color:#526a73;font-size:13px;scrollbar-color:#b4c6ca transparent;scrollbar-width:thin}
 #departures>div:not(.departure){padding:8px 0;color:#087479;font-weight:600}
-.departure{display:grid;grid-template-columns:44px 106px minmax(0,1fr);align-items:center;border-top:1px solid #e2eaeb;gap:8px;min-height:39px;padding:5px 5px 5px 0;color:#122d39}
+.departure{display:grid;grid-template-columns:44px 106px minmax(0,1fr) 12px;align-items:center;border-top:1px solid #e2eaeb;gap:8px;min-height:39px;padding:5px 5px 5px 0;color:#122d39;width:100%;text-align:left;border-radius:0}
 .departure>div{overflow-wrap:anywhere}
+.departure:after{content:'›';font-size:18px;color:#527477}
+#back{color:#087479;font-size:13px;font-weight:650;padding:4px 6px;margin-left:-6px}
+#trip-title{display:flex;align-items:center;gap:10px;font-size:19px;margin:9px 0 15px;line-height:1.15}
+#trip-title .service{font-size:13px;padding:5px 9px;border-radius:5px;white-space:nowrap}
+#trip-progress{display:flex;align-items:center;gap:7px;color:#526a73;font-size:12px;margin:-4px 0 6px}
+#trip-progress:before{content:'';width:22px;height:5px;border-radius:5px;background:#df421c}
+#calls{position:relative;max-height:min(45dvh,410px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.trip-row{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 63px 63px;text-align:right;font-size:13px;padding:8px 10px 8px 4px;min-height:38px;width:100%;font-variant-numeric:tabular-nums}
+.trip-row>:first-child{display:flex;align-items:center;gap:8px;text-align:left;overflow-wrap:anywhere}
+.trip-head{color:#526a73;font-size:12px;border-bottom:1px solid #d5dddf;border-radius:0}
+.trip-row b,.trip-dot{display:grid;place-items:center;min-width:22px;height:22px;border-radius:50%;background:#087479;color:white;font:700 11px system-ui}
+.trip-dot{min-width:0;box-shadow:0 0 0 2px white,0 1px 5px #122d3966}
+.trip-label{width:max-content!important;height:auto!important;background:white;color:#122d39;font:bold 13px/26px system-ui;padding:0 8px;border-radius:6px;box-shadow:0 1px 6px #12344038}
+.trip-row.earlier,.trip-label.earlier{color:#566a74}
+.earlier b,.trip-dot.earlier{background:#657883}
+.trip-row.origin,.trip-label.origin{background:#fff0df;color:#8e380b;font-weight:700}
+.origin b,.trip-dot.origin{background:#c84920}
+.trip-row.focused:not(.origin){background:#e2f4f3}
+#trip-links button{display:flex;flex-wrap:wrap;gap:3px 9px;width:100%;margin:7px 0;padding:9px 10px;text-align:left;background:#f2effc;color:#47378b;font-size:12px;border-left:3px solid #7054b8;border-radius:6px}
+#trip-links button:hover{background:#e9e3fa}
+#trip-links button span{width:100%}
+.link-progress{margin-left:auto;font-variant-numeric:tabular-nums}
+.trip-label.link-label,.trip-dot.link-label,.trip-row.branch b{background:#7054b8;color:white}
+.trip-row.branch{color:#47378b}
+#trip-links button.link-jump{margin-top:-9px;border-radius:0 0 6px 6px;padding-top:3px;font-weight:650;text-decoration:underline}
+.link-heading{display:flex;align-items:center;justify-content:space-between;width:100%;padding:10px 6px;background:#f2effc;color:#47378b;font-size:12px;font-weight:700;text-align:left}
+.link-heading span{white-space:nowrap;margin-left:6px}
+.trip-row.junction b,.trip-dot.junction{background:#7054b8}
+@media(max-width:850px){
+  section:has(#journey:not([hidden])){max-height:37dvh;left:10px;bottom:32px;width:calc(100% - 20px);max-width:480px;padding:10px 14px}
+  #calls{max-height:calc(37dvh - 106px)}
+  section:has(#journey:not([hidden]) .link-jump){max-height:48dvh}
+  section:has(.link-jump) #calls{max-height:max(76px,calc(48dvh - 197px))}
+  #trip-title{margin:4px 0;font-size:16px}
+  .trip-row{grid-template-columns:minmax(0,1fr) 54px 54px;font-size:12px;padding:5px 3px}
+  .trip-head{min-height:26px;font-size:11px}
+}
 .departure time{font-weight:650;font-variant-numeric:tabular-nums;font-size:14px}
+section em{font-style:normal;color:#ac310b;font-weight:750;font-size:12px;white-space:nowrap}
+#departures:has(em) .departure{grid-template-columns:71px 106px minmax(0,1fr) 12px}
+@media(max-width:620px){
+  #departures:has(em) .departure{grid-template-columns:48px 98px minmax(0,1fr) 10px}
+  section time em{display:block}
+}
 .departure span{font-size:12px;font-weight:700;min-width:64px;text-align:center;padding:3px 5px;border-radius:5px;font-variant-numeric:tabular-nums}
 /* MitTog product and line badges. Unmapped route codes keep a neutral label. */
 .service{background:#265561;color:white;box-shadow:inset 0 0 0 1px #122d391a}

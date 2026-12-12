@@ -39,7 +39,7 @@ def build(archive):
             continue
         routes[r["route_id"]] = line
     trips = {t["trip_id"]: (t["service_id"], routes[t["route_id"]],
-                             t["trip_short_name"].lstrip("0"), t["trip_headsign"])
+                             t["trip_short_name"].lstrip("0"), t["trip_headsign"], t["shape_id"])
              for t in rows("trips") if t["route_id"] in routes}
     calendars = defaultdict(set)
     weekdays = "monday tuesday wednesday thursday friday saturday sunday".split()
@@ -55,25 +55,28 @@ def build(archive):
 
     stations = json.loads((MAP / "rail.json").read_text(encoding="utf8"))["stations"]
     stops = {s["stop_id"]: s for s in rows("stops")}
-    by_stop = defaultdict(list)
-    # The final call is arrival-only even on trips with an unspecified pickup rule.
-    last = {}
+    def minutes(value):
+        h, m, _ = map(int, value.split(":"))
+        return h*60+m
+
+    journeys = defaultdict(list)
+    stop_index = {}
     for r in rows("stop_times"):
         trip = r["trip_id"]
-        if trip not in trips:
+        if trip not in trips or (r["pickup_type"] == r["drop_off_type"] == "1"):
             continue
-        seq = int(r["stop_sequence"])
-        last[trip] = max(seq, last.get(trip, -1))
-        if r["pickup_type"] == "1" or not r["departure_time"]:
-            continue
-        h, m, _ = map(int, r["departure_time"].split(":"))
-        by_stop[r["stop_id"]].append((trip, seq, h*60+m, r["stop_headsign"]))
+        sid = r["stop_id"]
+        stop_index.setdefault(sid, len(stop_index))
+        journeys[trip].append((int(r["stop_sequence"]), sid, r["arrival_time"],
+                               r["departure_time"], r["pickup_type"], r["stop_headsign"]))
 
     boards = defaultdict(list)
     used = set()
-    for sid, calls in by_stop.items():
+    locations, paths, names, shape_ids = [], [], {}, []
+    for sid in stop_index:
         stop = stops[sid]
         x, y = float(stop["stop_lon"]), float(stop["stop_lat"])
+        locations.append([stop["stop_name"], x, y, sid.lstrip("0")])
         def distance(s):
             lon, lat = s[2]
             return ((lon-x)*63000)**2 + ((lat-y)*111320)**2
@@ -83,21 +86,46 @@ def build(archive):
         if not matches:
             continue
         name = min(matches, key=distance)[0]
+        names[sid] = name
         if not same:
             print("Nearby match:", stop["stop_name"], name)
-        for trip, seq, minute, headsign in calls:
-            service, line, number, dest = trips[trip]
-            if seq == last[trip] or not calendars[service]:
+    for trip, calls in journeys.items():
+        service, line, number, dest, shape_id = trips[trip]
+        if not calendars[service]:
+            continue
+        calls.sort()
+        path = []
+        for i, (_, sid, arrival, departure, pickup, headsign) in enumerate(calls):
+            path.append([stop_index[sid], minutes(arrival) if arrival else None,
+                         minutes(departure) if departure else None])
+            if sid not in names or i == len(calls)-1 or pickup == "1" or not departure:
                 continue
             used.add(service)
-            boards[name].append([minute, service, line, number, headsign or dest])
+            boards[names[sid]].append([minutes(departure), service, line, number,
+                                       headsign or dest, len(paths), i])
+        paths.append(path)
+        shape_ids.append(shape_id)
+    # Many trips share one polyline. Keep a single ordered copy of each route.
+    shapes = {sid: [] for sid in set(shape_ids) if sid}
+    for r in rows("shapes"):
+        sid = r["shape_id"]
+        if sid in shapes:
+            shapes[sid].append((int(r["shape_pt_sequence"]), float(r["shape_pt_lon"]),
+                                float(r["shape_pt_lat"])))
+    for sid, points in shapes.items():
+        line = []
+        for _, x, y in sorted(points):
+            if not line or line[-1] != (x, y):
+                line.append((x, y))
+        shapes[sid] = line
     dates = set().union(*(calendars[s] for s in used))
     first, end = min(dates), max(dates)
     bits = {s: "".join("1" if first+timedelta(days=i) in calendars[s] else "0"
                        for i in range((end-first).days+1)) for s in sorted(used)}
     print(first, end, len(boards), "stations", sum(map(len, boards.values())), "calls")
     print("Unmatched:", sorted({s[0] for s in stations} - boards.keys()))
-    return dict(first=str(first), last=str(end), calendars=bits, boards=boards)
+    return dict(first=str(first), last=str(end), calendars=bits, boards=boards,
+                locations=locations, paths=paths, shapeIds=shape_ids, shapes=shapes)
 
 
 if __name__ == "__main__":

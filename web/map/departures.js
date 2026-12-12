@@ -13,6 +13,74 @@ const shortDay=new Intl.DateTimeFormat('en-GB',{weekday:'short',day:'numeric',mo
 const clockDate=$('#date'),clockTime=$('#time'),slider=$('#slider'),board=$('#departures')
 let schedule,firstDay,lastDay,chosen,following=true,cacheKey,rows=[],cursor=0
 let state='Loading departures…'
+let classifiedDay
+let reports={}
+function delay(number,id,at,kind){
+  if(!number || at==null)return 0
+  const stop=schedule.locations[id][3]
+  const key=number+'/'+stop+'/'+isoDate(Math.floor(at/dayMinutes))+'T'+hhmm(at%dayMinutes)+'/'+kind
+  const minutes=reports[key]
+  return Number.isInteger(minutes) && minutes>0?minutes:0
+}
+function setTime(el,text,minutes){
+  el.textContent=text
+  if(minutes){
+    const extra=node('em',' +'+minutes)
+    extra.title='DSB reported delay in minutes'
+    el.append(extra)
+  }
+}
+async function refreshDelays(){
+  let next={}
+  try{
+    const response=await fetch('delays.json',{cache:'no-store',signal:AbortSignal.timeout(10000)})
+    if(response.ok){
+      const data=await response.json()
+      if(Math.abs(Date.now()/1000-data.updated)<90 && data.delays)next=data.delays
+    }
+  }catch{ /* Static previews and offline maps retain the timetable. */ }
+  if(JSON.stringify(next)===JSON.stringify(reports))return
+  reports=next
+  cacheKey=null
+  if(journey){
+    if(refreshJourneyTimes())draw()
+  }else if(current && schedule){
+    const scroll=board.scrollTop
+    renderBoard()
+    while(scroll>board.scrollHeight && cursor<rows.length && board.clientHeight)appendRows()
+    board.scrollTop=scroll
+  }
+}
+// Rank scheduled products, independent of how late in the day the user is browsing.
+const priority=['LT','LOK','S','RE','IC','ICL']
+function serviceClass(line){
+  if(/^ICL/.test(line))return 'ICL'
+  if(/^(IC|EC|ECE|ICE|RJ|083)$/.test(line))return 'IC'
+  if(/^(RE|RX|030|031|75|76|80[2-6])$/.test(line))return 'RE'
+  if(/^(A|B|Bx|C|E|F|H)$/.test(line))return 'S'
+  if(/^L[12]?$/.test(line))return 'LT'
+  if(/^\d+R?$/.test(line))return 'LOK'
+}
+function runsOn(day,minute,service){
+  return schedule.calendars[service][day-firstDay-Math.floor(minute/dayMinutes)]==='1'
+}
+function classifyStations(day){
+  if(!schedule || classifiedDay===day)return
+  classifiedDay=day
+  stationClasses.clear()
+  if(day>=firstDay && day<=lastDay){
+    for(const [name,calls] of Object.entries(schedule.boards)){
+      let rank=-1
+      for(const [minute,service,line] of calls){
+        if(!runsOn(day,minute,service))continue
+        rank=Math.max(rank,priority.indexOf(serviceClass(line)))
+        if(rank===priority.length-1)break
+      }
+      if(rank>=0)stationClasses.set(name,priority[rank])
+    }
+  }
+  if(stations.length)draw()
+}
 
 function now(){
   const [date,time]=localClock.format(new Date()).split(' ')
@@ -41,14 +109,18 @@ function update(value,live=false,recenter=true){
   }
   slider.value=value
   slider.setAttribute('aria-valuetext',clockDate.value+' '+clockTime.value)
+  if(journey)return updateProgress()
+  classifyStations(d)
+  drawTraffic()
   renderBoard()
 }
 function services(day){
   const result=[]
-  for(const [minute,service,line,number,destination] of schedule.boards[current.name]){
-    const offset=Math.floor(minute/dayMinutes)
-    if(schedule.calendars[service][day-firstDay-offset]==='1'){
-      result.push({at:day*dayMinutes+minute%dayMinutes,line,number,destination})
+  for(const [minute,service,line,number,destination,path,index] of schedule.boards[current.name]){
+    if(runsOn(day,minute,service)){
+      const at=day*dayMinutes+minute%dayMinutes
+      const late=delay(number,schedule.paths[path][index][0],at,'d')
+      result.push({at,line,number,destination,path,index,late})
     }
   }
   return result.sort((a,b)=>a.at-b.at)
@@ -71,36 +143,49 @@ function renderBoard(){
   const key=current.name+'|'+day
   if(cacheKey!==key){
     rows=services(day)
+    if(day>firstDay && Object.keys(reports).length){
+      const overnight=services(day-1).filter(r=>r.at+r.late>=day*dayMinutes)
+      rows.unshift(...overnight)
+    }
     if(day<lastDay)rows.push(...services(day+1))
     cacheKey=key
   }
-  while(cursor<rows.length && rows[cursor].at<chosen)cursor++
+  while(cursor<rows.length && rows[cursor].at+rows[cursor].late<chosen)cursor++
   if(cursor===rows.length){
     board.textContent=day===lastDay?'No later departures in this timetable.':'No more departures today or tomorrow.'
     return
   }
   appendRows()
 }
+function serviceBadge(line,number){
+  // Rejseplanen uses numeric route codes for GoCollective in the GTFS feed.
+  const prefix=({'030':'RA','031':'RA',RX:'Rex',RE:'Re'})[line]??line
+  const numbered=/^(ICL\+?|IC|Re|RA|Rex|EC|ECE|ICE|RJ)$/.test(prefix)
+  const train=node('span',numbered?prefix+number:prefix)
+  train.className='service'
+  train.dataset.line=prefix==='RA'?'RA':line
+  if(number)train.title=prefix+' · '+(line.startsWith('Togbus')?'Trip ':'Train ')+number
+  return train
+}
 function appendRows(){
   const fragment=document.createDocumentFragment()
   const end=Math.min(cursor+40,rows.length)
   for(;cursor<end;cursor++){
-    const {at,line,number,destination}=rows[cursor]
+    const departure=rows[cursor]
+    if(departure.at+departure.late<chosen)continue
+    const {at,line,number,destination}=departure
     const day=Math.floor(at/dayMinutes)
-    if(day>Math.floor(chosen/dayMinutes) && (cursor===0||rows[cursor-1].at<day*dayMinutes)){
+    if(day!==Math.floor(chosen/dayMinutes) && (cursor===0||rows[cursor-1].at<day*dayMinutes)){
       fragment.append(node('div',shortDay.format(day*86400000)))
     }
-    const row=node('div','')
+    const row=node('button','')
     row.className='departure'
-    // Rejseplanen uses numeric route codes for GoCollective in the GTFS feed.
-    const prefix=({'030':'RA','031':'RA',RX:'Rex',RE:'Re'})[line]??line
-    const numbered=/^(ICL\+?|IC|Re|RA|Rex|EC|ECE|ICE|RJ)$/.test(prefix)
-    const train=node('span',numbered?prefix+number:prefix)
-    train.className='service'
-    train.dataset.line=prefix==='RA'?'RA':line
-    if(number)train.title=prefix+' · '+(line.startsWith('Togbus')?'Trip ':'Train ')+number
-    const dest=node('div',destination.replace(/ \(togbus\)$/i,'').replace(/ St\.$/,''))
-    row.append(node('time',hhmm(at%dayMinutes)),train,dest)
+    const train=serviceBadge(line,number)
+    const dest=node('div',stopName(destination))
+    const time=node('time','')
+    setTime(time,hhmm(at%dayMinutes),departure.late)
+    row.append(time,train,dest)
+    row.onclick=()=>openJourney(departure,train,dest.textContent,row)
     fragment.append(row)
   }
   board.append(fragment)
@@ -134,10 +219,11 @@ setInterval(()=>{
 },5000)
 async function loadBoard(){
   try{
-    const response=await fetch('departures.json.gz')
+    const response=await fetch('departures.json.gz?v=4')
     if(!response.ok)throw Error(response.statusText)
     const stream=response.body.pipeThrough(new DecompressionStream('gzip'))
     schedule=await new Response(stream).json()
+    indexTraffic()
     firstDay=civilDay(schedule.first)
     lastDay=civilDay(schedule.last)
     clockDate.min=schedule.first
@@ -150,3 +236,211 @@ async function loadBoard(){
   }
 }
 loadBoard()
+refreshDelays()
+setInterval(refreshDelays,20000)
+
+const stopName=name=>name.replace(/ \(togbus\)$/i,'').replace(/ St\.$/,'')
+let linkDay,links
+function showLinks(path,midnight,stops,stamp){
+  const panel=$('#trip-links')
+  const linked=[]
+  panel.replaceChildren()
+  if(linkDay!==midnight){
+    links=trainLinks(schedule,midnight/dayMinutes-firstDay)
+    linkDay=midnight
+  }
+  for(const {index,other,otherIndex,split} of links.get(path)||[]){
+    const stop=stops[index],calls=other.calls
+    const place=call=>stopName(schedule.locations[call[0]][0])
+    const service=other.line+other.number
+    const heading=(split?'Likely split at ':'Likely join at ')+stop.name
+    const detail=split && otherIndex===0
+      ?service+' to '+place(calls.at(-1))+' · departs '+stamp(calls[0][2])
+      :service+' from '+place(calls[0])+' · arrives '+stamp(calls[otherIndex][1])
+    const button=node('button','')
+    const progress=node('strong','')
+    progress.className='link-progress'
+    const summary=node('span',detail)
+    button.append(node('strong',heading),progress,summary)
+    button.title='Inferred from scheduled times, train numbers and destinations. Show '+stop.name+' on the map.'
+    button.onclick=()=>focusStop(index)
+    panel.append(button)
+    stop.link=(stop.link?stop.link+' · ':'')+heading+' · '+detail
+    const otherStops=journeyStops(calls)
+    const route=journeyRoute(other.path,otherStops,false)
+    const endpoint=split && otherIndex===0?otherStops.at(-1):otherStops[0]
+    const jump=node('button','View '+service+' stops ↓')
+    jump.className='link-jump'
+    panel.append(jump)
+    linked.push({route,stops:otherStops,progress,endpoint,service,index,detail,jump,otherIndex,
+      el:summary,number:other.number,call:calls[otherIndex],outgoing:split && otherIndex===0})
+  }
+  return linked
+}
+
+function journeyStops(calls){
+  return calls.map(([id,arr,dep],i)=>{
+    const [name,x,y]=schedule.locations[id]
+    return {id,name:stopName(name),
+      point:L.latLng(y,x),arrival:i===0?null:arr,departure:i===calls.length-1?null:dep}
+  })
+}
+
+const stamp=m=>m==null?'—':hhmm(m%dayMinutes)+(m>=dayMinutes?' +'+Math.floor(m/dayMinutes):'')
+function refreshJourneyTimes(){
+  const {linked,midnight}=journey
+  let changed=false
+  for(const {call,outgoing,number,el,detail} of linked){
+    const late=delay(number,call[0],midnight+call[outgoing?2:1],outgoing?'d':'a')
+    setTime(el,detail,late)
+  }
+  for(const {stops,number} of [journey,...linked])stops.forEach((s,i)=>{
+    const arrival=s.arrival==null?0:delay(number,s.id,midnight+s.arrival,'a')
+    const departure=s.departure==null?0:delay(number,s.id,midnight+s.departure,'d')
+    if(arrival===s.lateIn && departure===s.lateOut)return
+    changed=true
+    s.lateIn=arrival
+    s.lateOut=departure
+    const item=s.row
+    setTime(item.children[1],stamp(s.arrival),arrival)
+    setTime(item.children[2],stamp(s.departure),departure)
+    const late=i===0?departure:arrival
+    s.label=s.name+' · '+stamp(s.arrival??s.departure)+(late?' +'+late:'')+(i===0?' dep.':'')
+  })
+  const hasDelay=$('#journey em')!==null
+  $('#trip-date').textContent=shortDay.format(midnight*60000)+(hasDelay?' · DSB +min':' · Scheduled')
+  return changed
+}
+
+function openJourney({at,path,index,line,number},badge,destination,row){
+  const calls=schedule.paths[path]
+  // GTFS carries departures past midnight as 24:xx and later.
+  const midnight=at-calls[index][2]
+  const stops=journeyStops(calls)
+  const route=journeyRoute(path,stops,line.startsWith('Togbus'))
+  const linked=showLinks(path,midnight,stops,stamp)
+  journey={route,stops,linked,midnight,number,openedAt:chosen,index,focus:index,center:map.getCenter(),zoom:map.getZoom(),row,scroll:board.scrollTop}
+  $('section').hidden=false
+  $('#station-board').hidden=true
+  $('#journey').hidden=false
+  $('#back').textContent=row?'‹ '+current.name+' departures':'‹ Back to map'
+  $('#trip-title').replaceChildren(badge.cloneNode(true),node('span',destination))
+  const list=$('#calls')
+  list.replaceChildren()
+  for(const trip of [journey,...linked]){
+    if(trip!==journey){
+      const heading=node('button',trip.service+' · '+trip.stops[0].name+' → '+trip.stops.at(-1).name)
+      heading.className='link-heading'
+      heading.append(node('span','↑ '+badge.textContent))
+      heading.onclick=()=>centerRow(index)
+      list.append(heading)
+      trip.jump.onclick=()=>{
+        list.scrollTop=heading.offsetTop
+        heading.focus({preventScroll:true})
+      }
+    }
+    trip.stops.forEach((s,i)=>{
+      const item=node('button','')
+      s.row=item
+      item.className='trip-row'+(trip!==journey?' branch':i===index?' origin':i<index?' earlier':'')
+      if(s.link){item.classList.add('junction');item.title=s.link}
+      const name=node('span',s.name)
+      name.prepend(node('b',i+1))
+      item.append(name,node('time',''),node('time',''))
+      item.onclick=()=>focusStop(i,trip)
+      list.append(item)
+    })
+  }
+  refreshJourneyTimes()
+  centerRow(index)
+  const narrow=innerWidth<=850
+  const bounds=L.latLngBounds(stops.map(s=>s.point))
+  for(const trip of [journey,...linked]){
+    for(const part of trip.route.parts)bounds.extend(L.latLngBounds(part.points))
+  }
+  map.fitBounds(bounds,{
+    paddingTopLeft:[narrow?30:$('section').getBoundingClientRect().right+25,innerWidth<=1010?175:110],
+    paddingBottomRight:[90,narrow?$('section').offsetHeight+65:60],
+    maxZoom:15,animate:false
+  })
+  draw()
+  $('#back').focus({preventScroll:true})
+}
+function centerRow(i,trip=journey){
+  const list=$('#calls')
+  list.scrollTop=trip.stops[i].row.offsetTop-list.clientHeight/2+18
+}
+function focusStop(i,trip=journey){
+  journey.focus=i
+  journey.focusTrip=trip===journey?null:trip
+  centerRow(i,trip)
+  const point=trip.stops[i].point
+  const zoom=Math.max(14,map.getZoom())
+  const offset=innerWidth<=850?[0,-$('section').offsetHeight/2+55]:[($('section').getBoundingClientRect().right-65)/2,0]
+  map.setView(map.unproject(map.project(point,zoom).subtract(offset),zoom),zoom,{animate:false})
+  draw()
+}
+function leaveJourney(restore){
+  const saved=journey
+  journey=null
+  $('#journey').hidden=true
+  $('#station-board').hidden=false
+  if(restore){
+    map.setView(saved.center,saved.zoom,{animate:false})
+    draw()
+    if(!saved.row && !current){
+      $('section').hidden=true
+    }else if(saved.row && saved.openedAt===chosen && cacheKey){
+      board.scrollTop=saved.scroll
+      saved.row.focus({preventScroll:true})
+    }else{
+      renderBoard()
+      board.focus({preventScroll:true})
+    }
+  }
+  classifyStations(Math.floor(chosen/dayMinutes))
+}
+$('#back').onclick=()=>leaveJourney(true)
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape' && journey && e.target.tagName!=='INPUT')leaveJourney(true)
+})
+
+function drawJourney(){
+  const {stops,index,focus,linked}=journey
+  const size=map.getSize()
+  const panels=['section','nav','header','#timeline'].map(selector=>$(selector).getBoundingClientRect())
+  const placed=[]
+  const selected=(journey.focusTrip||journey).stops[focus]
+  const all=[journey,...linked].flatMap(trip=>trip.stops.map((s,i)=>{
+    s.row.classList.toggle('focused',s===selected)
+    return {trip,s,i,p:map.latLngToContainerPoint(s.point)}
+  }))
+  const points=all.filter(({trip,i})=>trip===journey || i!==trip.otherIndex).map(entry=>entry.p)
+  const priority=[selected,stops[index],...linked.map(t=>t.endpoint),stops[0],stops.at(-1)]
+  const rank=entry=>priority.includes(entry.s)?priority.indexOf(entry.s):priority.length
+  all.sort((a,b)=>rank(a)-rank(b))
+  for(const {trip,s,i,p} of all){
+    const branch=trip!==journey
+    if(branch && i===trip.otherIndex)continue
+    const style=branch?' link-label':(i===index?' origin':i<index?' earlier':'')+(s.link?' junction':'')
+    const label=branch && s===trip.endpoint?trip.service+' · '+s.label:s.label
+    const crowded=s!==selected && points.some(q=>q!==p && q.distanceTo(p)<25)
+    const dot=node('b',crowded?'':i+1)
+    const icon=L.divIcon({className:'trip-dot'+style,html:dot,iconSize:crowded?[10,10]:[22,22]})
+    L.marker(s.point,{icon,title:label,zIndexOffset:s===selected?2000:1000})
+      .bindTooltip(node('span',branch?trip.service+' · '+s.label:s.link||s.label),{direction:'top',offset:[0,-10]})
+      .on('click',()=>focusStop(i,trip)).addTo(overlay)
+    // Keep every stop marker, placing time labels only where they fit.
+    const w=Math.ceil(labelMeasure.measureText(label).width)+18
+    for(const dx of [15,-w-15]){
+      const x=p.x+dx,y=p.y
+      if(x<2||x+w>size.x-2||y<0||y>size.y)continue
+      if(panels.some(r=>x<r.right+4&&x+w>r.left-4&&y>r.top-16&&y<r.bottom+16))continue
+      if(points.some(q=>Math.abs(q.y-y)<24&&q.x>x-12&&q.x<x+w+12))continue
+      if(placed.some(q=>Math.abs(q.y-y)<31&&q.x<x+w+4&&q.right>x-4))continue
+      placed.push({x,y,right:x+w})
+      badge(s.point,label,'trip-label'+style,[-dx,13],()=>focusStop(i,trip))
+      break
+    }
+  }
+}
