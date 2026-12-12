@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Track map · DSBTrack</title>
+<link rel="stylesheet" href="leaflet.css">
+<link rel="stylesheet" href="map.css">
+<div id="map" aria-label="Danish railway map"></div>
+<header>
+  <a href="/" aria-label="DSBTrack home"><svg width="30" height="30" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#ed593c"/><path d="M10 6v20m12-20v6c0 6-12 5-12 12M22 26v-5" stroke="white" fill="none" stroke-width="3" stroke-linecap="round"/></svg>DSBTrack</a>
+  <div id="finder"><input type="search" placeholder="Find a station" aria-label="Find a station" autocomplete="off"><div id="results" hidden></div></div>
+</header>
+<nav aria-label="Map controls">
+<button id="layers" title="Map layers" aria-label="Map layers" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="m2 8 10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg></button>
+<button id="country" title="View Denmark" aria-label="View Denmark"><svg viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg></button>
+<button id="plus" aria-label="Zoom in">+</button><button id="minus" aria-label="Zoom out">−</button>
+</nav>
+<aside hidden>
+<b>Map layers</b>
+<label><i></i>Rail tracks<input type="checkbox" checked id="rail"></label>
+<label><i class="side"></i>Sidings<input type="checkbox" checked id="sidings"></label>
+<label><i class="gold"></i>Platforms<input type="checkbox" checked id="platform"></label>
+<label><i class="block"></i>Block markers<input type="checkbox" checked id="blocks"></label>
+<label>Track numbers<input type="checkbox" checked id="numbers"></label>
+<label>Stations<input type="checkbox" checked id="stops"></label>
+</aside>
+<section hidden><button id="close" aria-label="Close station">×</button>
+<small>STATION</small><h1></h1><div id="list"></div></section>
+<div id="status" role="status">Loading railway map…</div>
+<script src="leaflet.js"></script><script src="map.js"></script>
+</html>

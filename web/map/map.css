@@ -1,0 +1,56 @@
+*{box-sizing:border-box}
+body{margin:0;color:#122d39;font:15px system-ui,sans-serif}
+#map{position:fixed;inset:0;background:#e6eceb}
+header,nav,aside,section,#status,#results{position:fixed;z-index:1001;background:white;border-radius:15px;box-shadow:0 3px 15px #132f4226,0 0 0 1px #112c3810}
+header,header a,label{display:flex;align-items:center}
+header{left:20px;top:20px;height:58px;padding:0 16px;gap:18px}
+header a{gap:9px;color:inherit;font-weight:750;font-size:19px;letter-spacing:-.8px;text-decoration:none}
+#finder{border-left:1px solid #d5dddf;padding-left:17px;display:flex;align-items:center;gap:10px}
+#finder:before{content:'';width:12px;height:12px;border:2px solid #51666d;border-radius:50%}
+#finder:after{content:'';position:absolute;width:7px;height:2px;background:#51666d;transform:translate(11px,6px) rotate(45deg)}
+input{font:inherit;border:0;width:210px;color:inherit;accent-color:#087c80}
+input:focus{outline:none}
+header:focus-within{box-shadow:0 0 0 2px #147e84}
+#results{position:absolute;top:66px;left:0;right:0;padding:8px;max-height:45vh;overflow:auto}
+button{color:inherit;background:none;border:0;font:inherit;cursor:pointer;border-radius:8px}
+#results button{display:flex;justify-content:space-between;width:100%;padding:11px}
+#results span{color:#64777c}
+button:hover,#results .active{background:#edf5f5}
+nav{top:20px;right:20px;padding:4px}
+nav button{display:grid;place-items:center;font-size:26px;width:42px;height:44px}
+nav svg{width:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linejoin:round;stroke-linecap:round}
+#country{border-bottom:1px solid #dfe6e7;border-radius:0}
+aside{right:80px;top:20px;padding:18px;width:216px}
+label{margin-top:15px;gap:9px;font-size:14px;cursor:pointer}
+label input{margin-left:auto;width:17px;height:17px}
+i{width:20px;height:4px;border-radius:2px;display:inline-block;background:#08787b}
+.side{background:#829099;height:2px}
+.gold{background:#ffbf49;height:10px;border:1px solid #c48310}
+.block{width:10px;height:10px;margin:0 5px;border-radius:50%;background:#6936bc}
+.block-info{font:13px/1.5 system-ui;color:#122d39;white-space:pre-line;max-height:180px;overflow:auto}
+section{bottom:32px;left:20px;padding:19px 22px 21px;min-width:247px;max-width:min(360px,90vw);background:#102e3a;color:white}
+small{font:600 10px ui-monospace,monospace;letter-spacing:1.7px;color:#99cfcd}
+h1{font-size:25px;letter-spacing:-.8px;margin:4px 26px 13px 0}
+#close{position:absolute;right:9px;top:8px;font-size:21px;color:#b8cacf}
+section button:hover{background:#ffffff24}
+#list{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;color:#d0dee1;max-height:120px;overflow:auto}
+#list button{border:1px solid #ffffff50;min-width:31px;height:30px;font-weight:bold;color:white}
+#list button.selected{background:#ffbf49;color:#102e3a}
+#status{top:46%;left:50%;transform:translateX(-50%);padding:14px 20px}
+.leaflet-tooltip{font:600 13px system-ui;border:none;border-radius:7px;padding:7px 10px;color:#122d39}
+.station,.number{width:max-content!important;height:auto!important;white-space:nowrap;font:bold 13px system-ui;background:white;border-radius:7px;padding:4px 8px;box-shadow:0 1px 5px #132f4233;color:#123440}
+.station{transform-origin:left center;border-left:4px solid #ed593c}
+.number{background:#103848;color:white;border:2px solid white;padding:2px 6px;min-width:25px;text-align:center;border-radius:8px}
+.number.picked{background:#e94c2d}
+.leaflet-control-scale{float:right!important;margin:0 15px 10px!important}
+.leaflet-control-attribution{font-size:10px}
+@media(max-width:620px){
+header{top:10px;left:10px;right:10px;gap:10px;padding:0 11px;height:50px}
+header a{font-size:16px;gap:5px}
+#finder{padding-left:10px;min-width:0;flex:1}
+#finder:before{flex-shrink:0}
+input{min-width:0;width:100%;font-size:16px}
+nav,aside{top:72px;right:10px}aside{right:68px}
+section{bottom:35px;left:10px;padding:12px 16px;min-width:195px}h1{font-size:20px;margin-bottom:8px}
+}
+.leaflet-tile-pane{filter:grayscale(.86) brightness(1.05) contrast(.87);opacity:.73}
