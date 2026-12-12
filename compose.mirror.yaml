@@ -1,0 +1,44 @@
+name: dsbtrack-mirror
+services:
+  storage:
+    image: alpine:3.23
+    network_mode: none
+    command: ["chown", "1000:1000", "/data"]
+    volumes: [mirror-data:/data]
+  kafka:
+    depends_on:
+      storage:
+        condition: service_completed_successfully
+    extends:
+      file: compose.yaml
+      service: kafka
+    restart: "no"
+    ports: ["127.0.0.1:19092:19092"]
+    environment:
+      CLUSTER_ID: "aelZzL3DQ4yY7hE0wPmOFw"
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,LOCAL://:19092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,LOCAL://127.0.0.1:19092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,LOCAL:PLAINTEXT
+      KAFKA_LOG_FLUSH_INTERVAL_MESSAGES: 10000
+    volumes:
+      - mirror-data:/data
+  delays:
+    build: ./ingest
+    command: ["-delays"]
+    networks: [feed, activity]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    volumes: [delay-data:/output]
+  web:
+    build: ./web
+    networks: [activity]
+    depends_on: [delays]
+    ports: ["127.0.0.1:8768:8080"]
+    volumes: [delay-data:/reports:ro]
+networks:
+  feed: {}
+  activity: {}
+volumes:
+  mirror-data: {}
+  delay-data: {}

@@ -39,6 +39,36 @@ values, cancellations and stale forecasts expiring do not reset it. The delays
 worker streams the report and server timestamps at `/map/activity` over the
 internal activity network. Grafana continues to track every completed message.
 
+## Local Kafka mirror
+
+On Windows with Docker Desktop and working SSH access to the VPS, run
+these PowerShell commands from the repository root.
+
+```powershell
+.\ops\mirror.ps1 -Setup   # Build or refresh the local stack and sync once
+.\ops\mirror.ps1          # Copy only new committed records
+.\ops\mirror.ps1 -Follow  # Sync repeatedly until Ctrl+C
+docker compose -f compose.mirror.yaml stop
+```
+
+Open http://127.0.0.1:8768/map/ or read Kafka at 127.0.0.1:19092.
+Use -Setup again after stopping the stack or changing code. The local
+delay worker uses the current clock, so old reports expire even when
+sync is stopped. Follow waits ten seconds between snapshots. Restart
+it after SSH failures or a production broker address change.
+
+The tool reads partition 0 of each of the two single-partition topics
+over SSH without a consumer group. It copies committed dsb.raw and
+dsb.netex.changes records in order, preserving keys, payloads, timestamps
+and headers. A final dsbtrack-source-offset header on each record lets
+the next run resume from the local tail. Kafka control records are skipped
+and transaction boundaries are not reproduced. Each sync compares SHA-256
+digests of newly copied records against local readback. Keep the mirror
+topics exclusive to this writer. Use separate topics for experiments.
+
+The local broker uses a persistent Docker volume. Treat that volume as
+private production data. The local stack does not start the Azure ingester.
+
 ## Deployment
 
 Push reviewed changes to main. The VPS checks GitHub every two minutes. It builds changed revisions with Docker Compose and records the commit only after the containers pass their health checks. A failed startup triggers an attempt to restore the previous Compose release. Revert a bad commit on main for a lasting rollback. Database migrations and removed services need separate handling.
