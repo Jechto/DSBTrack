@@ -29,6 +29,7 @@ const signalNames={AM:'Block signal','AM/DS':'Block signal',I:'Entry signal',VI:
 const latlng=([x,y])=>L.latLng(y,x)
 let tracks=[],platforms=[],stations=[],current,selected
 let journey=null
+let historyMode=false
 const enabled=id=>$('#'+id).checked
 const node=(tag,value)=>Object.assign(document.createElement(tag),{textContent:value})
 const stationLabel=name=>name.replace(/ \(Metro\)$| \(Letbane\)$/,'')
@@ -47,6 +48,10 @@ function badge(at,text,style,offset,fn){
   L.marker(at,{icon,keyboard:false}).on('click',fn).addTo(overlay)
 }
 function choose(s){
+  if(historyMode){
+    map.setView(s.center,11,{animate:false})
+    return
+  }
   if(journey)leaveJourney(false)
   current=s
   selected=null
@@ -135,6 +140,7 @@ function drawInfrastructureIds(visible,z,box){
 function draw(){
   overlay.clearLayers()
   window.drawTraffic?.()
+  if(historyMode)return drawHistory()
   const z=map.getZoom(), box=map.getBounds().pad(.15)
   if(current && !journey && (!box.contains(current.center) || !stationVisible(current))){
     current=selected=null
@@ -281,7 +287,8 @@ function init(data){
   }
   stations.sort((a,b)=>b.count-a.count)
   $('#status').hidden=true
-  if(location.hash==='#lillebaelt'){
+  if(historyMode)draw()
+  else if(location.hash==='#lillebaelt'){
     map.setView([55.511,9.7035],16,{animate:false})
     draw()
   }else if(activeServices.size && !stationClasses.has('Middelfart'))draw()
@@ -292,7 +299,7 @@ const search=$('input[type=search]'), results=$('#results')
 let index=-1
 function find(){
   const q=search.value.trim().toLowerCase()
-  const matches=stations.filter(s=>stationVisible(s) && (s.name.toLowerCase().includes(q)||s.code?.toLowerCase()===q))
+  const matches=stations.filter(s=>(historyMode?historyStations.has(s.name):stationVisible(s)) && (s.name.toLowerCase().includes(q)||s.code?.toLowerCase()===q))
     .sort((a,b)=>Number(b.name.toLowerCase().startsWith(q))-Number(a.name.toLowerCase().startsWith(q))).slice(0,8)
   index=-1
   results.replaceChildren()

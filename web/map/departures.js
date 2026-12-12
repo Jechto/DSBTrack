@@ -66,7 +66,7 @@ function serviceClass(line){
   if(/^M[1-4]$/.test(line))return 'M'
   if(/^ICL/.test(line))return 'ICL'
   if(/^(IC|EC|ECE|ICE|RJ|083)$/.test(line))return 'IC'
-  if(/^(RE|RX|030|031|75|76|80[2-6])$/.test(line))return 'RE'
+  if(/^(RE|RA|RX|030|031|75|76|80[2-6])$/.test(line))return 'RE'
   if(/^(A|B|Bx|C|E|F|H)$/.test(line))return 'S'
   if(/^L[12]?$/.test(line))return 'LT'
   if(/^\d+R?$/.test(line))return 'LOK'
@@ -343,6 +343,7 @@ async function loadBoard(){
     changeService()
     update(chosen,following)
     serviceFilter.disabled=false
+    $('#history-toggle').disabled=false
   }catch(err){
     state='Timetable unavailable. Reload to try again.'
     console.error(err)
@@ -368,7 +369,10 @@ function showLinks(path,midnight,stops,stamp){
     const place=call=>stopName(schedule.locations[call[0]][0])
     const service=other.line+other.number
     const heading='Likely '+kind+' at '+stop.name
-    const detail=otherIndex===0
+    const onward=kind==='join' && index===stops.length-1 && otherIndex<calls.length-1
+    const detail=onward
+      ?service+' from '+place(calls[0])+' · departs '+stamp(calls[otherIndex][2])+' for '+place(calls.at(-1))
+      :otherIndex===0
       ?service+' to '+place(calls.at(-1))+' · departs '+stamp(calls[0][2])
       :service+' from '+place(calls[0])+' · arrives '+stamp(calls[otherIndex][1])
     const button=node('button','')
@@ -382,12 +386,12 @@ function showLinks(path,midnight,stops,stamp){
     stop.link=(stop.link?stop.link+' · ':'')+heading+' · '+detail
     const otherStops=journeyStops(calls)
     const route=journeyRoute(other.path,otherStops,false)
-    const endpoint=otherIndex===0?otherStops.at(-1):otherStops[0]
+    const endpoint=onward || otherIndex===0?otherStops.at(-1):otherStops[0]
     const jump=node('button','View '+service+' stops ↓')
     jump.className='link-jump'
     panel.append(jump)
     linked.push({route,calls,stops:otherStops,progress,endpoint,service,index,detail,jump,otherIndex,
-      el:summary,number:other.number,call:calls[otherIndex],outgoing:otherIndex===0})
+      el:summary,number:other.number,call:calls[otherIndex],outgoing:onward || otherIndex===0})
   }
   return linked
 }

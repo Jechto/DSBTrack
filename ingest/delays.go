@@ -22,10 +22,13 @@ type siriCall struct {
 	ActualIn    time.Time `xml:"ActualArrivalTime"`
 	ActualOut   time.Time `xml:"ActualDepartureTime"`
 	Cancelled   bool      `xml:"Cancellation"`
+	Extra       bool      `xml:"ExtraCall"`
 	Inaccurate  bool      `xml:"PredictionInaccurate"`
 }
 
 type siriJourney struct {
+	ServiceDay string     `xml:"FramedVehicleJourneyRef>DataFrameRef"`
+	Line       string     `xml:"PublishedLineName"`
 	Reported   time.Time  `xml:"RecordedAtTime"`
 	Number     string     `xml:"TrainNumbers>TrainNumberRef"`
 	Operator   string     `xml:"OperatorRef"`
@@ -33,6 +36,12 @@ type siriJourney struct {
 	Inaccurate bool       `xml:"PredictionInaccurate"`
 	Estimated  []siriCall `xml:"EstimatedCalls>EstimatedCall"`
 	Recorded   []siriCall `xml:"RecordedCalls>RecordedCall"`
+}
+
+// A partial update may only change a platform or the other event. Leave
+// the original timestamp and expiry alone unless the feed invalidates it.
+func (c siriCall) updatesTime(trip siriJourney, expected, actual time.Time) bool {
+	return !expected.IsZero() || !actual.IsZero() || c.Cancelled || trip.Cancelled || c.Inaccurate || trip.Inaccurate
 }
 
 type delayReport struct {
@@ -63,7 +72,7 @@ func (index delayIndex) merge(body []byte, zone *time.Location) (int64, error) {
 				continue
 			}
 			save := func(kind string, aimed, expected, actual time.Time) {
-				if aimed.IsZero() {
+				if aimed.IsZero() || !call.updatesTime(trip, expected, actual) {
 					return
 				}
 				key := number + "/" + strings.TrimLeft(call.Stop, "0") + "/" + aimed.In(zone).Format("2006-01-02T15:04") + "/" + kind

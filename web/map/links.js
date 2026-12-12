@@ -73,6 +73,39 @@ function trainLinks(schedule,serviceDay){
     }
   }
 
+  // Some through portions (e.g. ICL716) do not share the main number.
+  // Require two distinct approaches to the same preceding station, the
+  // same onward headsign and an unambiguous timed overlap at the join.
+  const junctions=new Map()
+  for(const main of trains.values()){
+    if(main.calendar[serviceDay]!=='1')continue
+    for(let i=2;i<main.calls.length-1;i++){
+      const [id,a,d]=main.calls[i]
+      if(a==null || d==null || d-a<2 || !main.signs[i])continue
+      if(!junctions.has(id))junctions.set(id,[])
+      junctions.get(id).push({main,i})
+    }
+  }
+  for(const branch of trains.values()){
+    const j=branch.calls.length-1
+    if(j<2 || branch.calendar[serviceDay]!=='1' || links.has(branch.path))continue
+    const [id,arrival]=branch.calls[j]
+    const sign=branch.signs[j-1]
+    if(arrival==null || !sign || destinations(sign).length!==1 ||
+       destinations(sign)[0]===schedule.stationNames[id])continue
+    const candidates=(junctions.get(id)||[]).filter(({main,i})=>{
+      const [,a,d]=main.calls[i]
+      return main.line===branch.line && main.number.length<branch.number.length &&
+        main.signs[i]===sign && main.signs[i-1]===sign &&
+        main.calls[i-1][0]===branch.calls[j-1][0] && distinctApproaches(main.calls,i,branch.calls) &&
+        arrival<=a && d-arrival<=15
+    })
+    if(candidates.length!==1)continue
+    const {main,i}=candidates[0]
+    record(main,i,branch,j,'join')
+    record(branch,j,main,i,'join')
+  }
+
   // A branch may have a shorter number than the main train, or a new
   // number altogether. Match the destination that disappears at the stop.
   for(const main of trains.values()){

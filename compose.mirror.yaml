@@ -30,6 +30,14 @@ services:
       kafka:
         condition: service_healthy
     volumes: [delay-data:/output]
+  history:
+    build: ./ingest
+    command: ["-history"]
+    networks: [feed]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    volumes: [delay-data:/output]
   web:
     build: ./web
     networks: [activity]

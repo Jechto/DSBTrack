@@ -84,4 +84,13 @@ func TestLastDelayFilter(t *testing.T) {
 	check(9, late, true)
 	check(10, "<ExpectedArrivalTime>2026-12-12T16:05:00Z</ExpectedArrivalTime>", true)
 	check(11, "", false)
+	key := "63/42/2026-12-12T16:00/a"
+	if got := index[key]; got.minutes != 5 || got.reported.Second() != 10 || got.expiry.Second() != 10 {
+		t.Fatalf("omission changed previous time or expiry: %+v", got)
+	}
+	check(12, "<ExpectedArrivalTime>2026-12-12T16:05:00Z</ExpectedArrivalTime>", false)
+	check(13, onTime, false)
+	if index[key].minutes != 0 {
+		t.Fatal("explicit on-time correction ignored")
+	}
 }

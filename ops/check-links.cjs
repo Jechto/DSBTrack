@@ -11,6 +11,17 @@ const central=schedule.boards['København H'].filter(row=>row[4].includes(' og '
 assert(central.length,'No multi-destination departures found')
 const days=Object.values(schedule.calendars)[0].length
 const daily=Array.from({length:days},(_,d)=>trainLinks(schedule,d))
+for(const [,service,line,number,,path] of schedule.boards.Brande||[]){
+  if(line!=='ICL'||number!=='716')continue
+  for(let day=0;day<days;day++){
+    if(schedule.calendars[service][day]!=='1')continue
+    const calls=schedule.paths[path]
+    if(schedule.stationNames[calls.at(-1)[0]]!=='Fredericia')continue
+    const onward=daily[day].get(path)?.find(l=>l.kind==='join' && l.other.number==='14')
+    assert(onward,'Missing ICL716 continuation on day '+day)
+    assert(daily[day].get(onward.other.path).some(l=>l.other.path===path))
+  }
+}
 const totals={split:0,continuation:0,unresolved:0}
 for(const [minute,service,line,number,sign,trip] of central){
   for(let day=0;day<days;day++){

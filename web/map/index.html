@@ -7,6 +7,7 @@
 <meta name="color-scheme" content="only light">
 <link rel="stylesheet" href="map.css?v=11">
 <link rel="stylesheet" href="board.css?v=13">
+<link rel="stylesheet" href="history.css?v=3">
 <div id="map" aria-label="Danish railway map"></div>
 <header>
   <a href="/" aria-label="DSBTrack home"><svg width="30" height="30" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#ed593c"/><path d="M10 6v20m12-20v6c0 6-12 5-12 12M22 26v-5" stroke="white" fill="none" stroke-width="3" stroke-linecap="round"/></svg>DSBTrack</a>
@@ -25,7 +26,28 @@
     <div id="ticks"></div>
   </div>
 </div>
+<div id="history-controls" aria-label="Delay map filters" hidden>
+  <strong>Delay map</strong>
+  <div id="history-lines" role="group" aria-label="Service">
+    <button aria-pressed="true" value="ICL">ICL</button><button aria-pressed="false" value="IC">IC</button><button aria-pressed="false" value="RE">RE/RA</button>
+  </div>
+  <select id="history-range" aria-label="Date range">
+    <option value="1">Last 24 hours</option><option value="7">Last 7 days</option>
+    <option value="30">Last 30 days</option><option value="custom">Custom dates</option>
+  </select>
+  <button id="history-close" aria-label="Back to train map" title="Back to train map">×</button>
+  <div id="history-dates" hidden>
+    <input id="history-from" type="date" aria-label="From date"> to <input id="history-to" type="date" aria-label="Through date">
+  </div>
+</div>
+<div id="history-key" hidden>
+  <b>Time added between stops · min</b>
+  <div class="history-scale"><span>Faster</span><span>±0.5 min</span><span>Slower</span><span>No data</span></div>
+  <div id="history-summary" role="status"></div>
+  <div id="history-span"></div>
+</div>
 <nav aria-label="Map controls">
+<button id="history-toggle" title="Delay map" aria-label="Delay map" aria-pressed="false" disabled><svg viewBox="0 0 24 24"><path d="M3 19V5m0 14h18M7 14l4-5 4 3 6-8"/></svg>Delay</button>
 <button id="layers" title="Map layers" aria-label="Map layers" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="m2 8 10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg></button>
 <button id="country" title="View Denmark" aria-label="View Denmark"><svg viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg></button>
 <button id="plus" aria-label="Zoom in">+</button><button id="minus" aria-label="Zoom out">−</button>
@@ -38,7 +60,7 @@
   <button type="button" id="all-services">Show all</button>
   <label><input type="checkbox" checked value="ICL">ICL</label>
   <label><input type="checkbox" checked value="IC">IC</label>
-  <label><input type="checkbox" checked value="RE">Re</label>
+  <label><input type="checkbox" checked value="RE">RE/RA</label>
   <label><input type="checkbox" checked value="S">S</label>
   <label><input type="checkbox" value="LOK">Local rail</label>
   <label><input type="checkbox" value="LT">Light rail</label>
@@ -79,7 +101,8 @@
   <div class="odometer" role="timer" aria-label="Time since last delay" aria-live="off"></div>
 </div>
 <div id="status" role="status">Loading railway map…</div>
-<script src="leaflet.js"></script><script src="map.js?v=12"></script>
-<script src="route.js?v=8"></script><script src="links.js?v=4"></script><script src="traffic.js?v=4"></script><script src="departures.js?v=19"></script>
+<script src="leaflet.js"></script><script src="map.js?v=13"></script>
+<script src="route.js?v=8"></script><script src="links.js?v=5"></script><script src="traffic.js?v=5"></script><script src="departures.js?v=21"></script>
+<script src="history.js?v=7"></script>
 <script src="activity.js?v=4"></script>
 </html>

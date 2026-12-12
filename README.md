@@ -39,6 +39,29 @@ values, cancellations and stale forecasts expiring do not reset it. The delays
 worker streams the report and server timestamps at `/map/activity` over the
 internal activity network. Grafana continues to track every completed message.
 
+### Delay map
+
+Select **Delay** in the map controls to compare ICL, IC or RE/RA sections
+in each direction. The default window is the last 24 hours. Presets cover
+7 or 30 rolling days, and custom dates include both selected Copenhagen
+calendar dates within the past 30 days and today. The displayed window
+is clipped to the available feed. Select a line or arrow for coverage,
+mean, median, sample standard deviation and the reverse direction.
+
+The history worker independently replays up to 33 days of dsb.raw and
+publishes recorded stop offsets at /map/history.json once per minute
+when data changes. It uses actual times when available, otherwise DSB
+expected times in recorded calls reported at or after the event minute.
+Both delay workers treat omitted times as unchanged for that event.
+An omission never renews a live estimate. Explicit corrections, cancellations
+and accuracy flags still apply. The map joins offsets by service date,
+number, station, event and scheduled minute. Each scheduled leg must fit
+inside the window. Its net time is arrival delay minus departure delay,
+excluding station dwell. Missing pairs, cancellations, inaccurate reports
+and nonpositive durations are excluded. Results describe the observed
+subset and are estimates. Green means a mean below −0.5 min, red above
++0.5 min, light gray within that interval and dashed gray no observations.
+
 ## Local Kafka mirror
 
 On Windows with Docker Desktop and working SSH access to the VPS, run

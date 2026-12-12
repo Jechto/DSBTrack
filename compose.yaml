@@ -111,6 +111,23 @@ services:
     logging:
       driver: local
 
+  history:
+    image: dsbtrack-ingest
+    pull_policy: never
+    command: ["-history"]
+    restart: unless-stopped
+    networks: [feed]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    mem_limit: 320m
+    environment:
+      GOMEMLIMIT: 235MiB
+    read_only: true
+    cap_drop: [ALL]
+    volumes: [delay-data:/output]
+    logging:
+      driver: local
   netex:
     image: dsbtrack-ingest
     pull_policy: never

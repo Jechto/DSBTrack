@@ -91,7 +91,7 @@ function drawTraffic(){
     trafficPopup=null
   }
   const keep=new Set()
-  if(!journey && enabled('trains') && trafficIndex.size && tracks.length){
+  if(!historyMode && !journey && enabled('trains') && trafficIndex.size && tracks.length){
     if(!railCells.size)indexRails()
     const time=trafficTime(),box=map.getBounds().pad(.1)
     const compact=map.getZoom()<11
