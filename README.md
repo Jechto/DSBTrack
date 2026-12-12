@@ -10,12 +10,14 @@ to refresh the bundled [Rejseplanen GTFS](https://www.rejseplanen.info/labs/GTFS
 timetable. The latter also accepts a local ZIP path. Review unmatched stops and
 the reported date range before committing the new snapshot. Refresh before
 the last date to keep Now available. The map uses Copenhagen time and scheduled
-departures, including trips running past midnight. Route progress follows
-scheduled times. The train layer estimates positions every five seconds in Now
-mode and follows the selected minute when browsing. It interpolates between
-timetabled stops, holds during station calls, and uses dashed markers for
-replacement buses and positions without matching rails. Positions do not use
-GPS or reported delays. Select a numbered group to choose a service.
+departures, including trips running past midnight. The train layer estimates positions every five seconds in Now
+mode and follows the selected minute when browsing. Markers and route progress
+interpolate from each departure to the next arrival, applying DSB delays
+independently to each event and holding during station calls. Unmatched events
+use the timetable. If an arrival would precede the previous departure, the
+position estimate uses the scheduled running time for that leg. These are
+estimates without GPS. Dashed markers indicate replacement buses and positions
+without matching rails. Select a numbered group to choose a service.
 Likely train joins and splits are inferred from the timetable.
 
 The `delays` service independently reads the last six hours of `dsb.raw` on

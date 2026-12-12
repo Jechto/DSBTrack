@@ -133,15 +133,32 @@ function measureRoute(parts,stops,direct=false){
   return {parts,total}
 }
 
-function scheduledDistance(stops,time){
-  for(let i=1;i<stops.length;i++){
-    const a=stops[i-1],b=stops[i]
-    if(time<a.departure)return a.distance
-    if(time<b.arrival){
-      return a.distance+(b.distance-a.distance)*(time-a.departure)/(b.arrival-a.departure)
+// Keep scheduled calls intact for matching reports and displaying the board.
+// Both the overview marker and the selected route use this same clock.
+function movementTimes(calls,number,midnight){
+  if(!number || !reportedNumbers.has(number))return calls
+  let previous
+  return calls.map(([id,a,d],i)=>{
+    let arrival=i?a+delay(number,id,midnight+a,'a'):a
+    if(i && arrival<=previous){
+      // A partial update can put the next arrival before the last departure.
+      // Keep the scheduled running time until a usable arrival is available.
+      arrival=previous+Math.max(0,a-calls[i-1][2])
     }
-  }
-  return stops.at(-1).distance
+    let departure=d
+    if(i<calls.length-1)departure+=delay(number,id,midnight+d,'d')
+    if(i && departure!=null)departure=Math.max(arrival,departure)
+    previous=departure
+    return [id,arrival,departure]
+  })
+}
+
+function legAt(calls,time){
+  let index=0
+  while(index<calls.length-2 && time>=calls[index+1][1])index++
+  const start=calls[index][2],end=calls[index+1][1]
+  const fraction=time>=end?1:time<=start?0:(time-start)/(end-start)
+  return {index,fraction}
 }
 
 function drawRoute(route,zoom,linked=false){
@@ -165,8 +182,9 @@ function updateProgress(){
   $('#trip-progress').textContent='Estimated progress · '+fillRoute(journey,time)+'%'
 }
 
-function fillRoute({stops,route},time){
-  const distance=scheduledDistance(stops,time)
+function fillRoute({stops,route,times},time){
+  const {index,fraction}=legAt(times,time)
+  const distance=stops[index].distance+fraction*(stops[index+1].distance-stops[index].distance)
   const percent=route.total?Math.round(distance/route.total*100):0
   overlay.removeLayer(route.tip)
   for(const {points,distances,fill,dashed} of route.parts){

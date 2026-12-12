@@ -15,6 +15,7 @@ let schedule,firstDay,lastDay,chosen,following=true,cacheKey,rows=[],cursor=0
 let state='Loading departures…'
 let classifiedDay
 let reports={}
+const reportedNumbers=new Map()
 function delay(number,id,at,kind){
   if(!number || at==null)return 0
   const stop=schedule.locations[id][3]
@@ -41,6 +42,14 @@ async function refreshDelays(){
   }catch{ /* Static previews and offline maps retain the timetable. */ }
   if(JSON.stringify(next)===JSON.stringify(reports))return
   reports=next
+  reportedNumbers.clear()
+  movementCache.clear()
+  for(const [key,minutes] of Object.entries(reports)){
+    if(!Number.isInteger(minutes) || minutes<=0)continue
+    const number=key.split('/',1)[0]
+    reportedNumbers.set(number,Math.max(minutes,reportedNumbers.get(number)||0))
+  }
+  if(schedule && !journey)drawTraffic()
   cacheKey=null
   if(journey){
     if(refreshJourneyTimes())draw()
@@ -377,7 +386,7 @@ function showLinks(path,midnight,stops,stamp){
     const jump=node('button','View '+service+' stops ↓')
     jump.className='link-jump'
     panel.append(jump)
-    linked.push({route,stops:otherStops,progress,endpoint,service,index,detail,jump,otherIndex,
+    linked.push({route,calls,stops:otherStops,progress,endpoint,service,index,detail,jump,otherIndex,
       el:summary,number:other.number,call:calls[otherIndex],outgoing:otherIndex===0})
   }
   return linked
@@ -396,6 +405,9 @@ const stamp=m=>m==null?'—':hhmm((m%dayMinutes+dayMinutes)%dayMinutes)+
 function refreshJourneyTimes(){
   const {linked,midnight}=journey
   let changed=false
+  for(const trip of [journey,...linked]){
+    trip.times=movementTimes(trip.calls,trip.number,midnight)
+  }
   for(const {call,outgoing,number,el,detail} of linked){
     const late=delay(number,call[0],midnight+call[outgoing?2:1],outgoing?'d':'a')
     setTime(el,detail,late)
@@ -426,7 +438,7 @@ function openJourney({at,path,index,line,number},badge,destination,row){
   const stops=journeyStops(calls)
   const route=journeyRoute(path,stops,line.startsWith('Togbus'))
   const linked=showLinks(path,midnight,stops,stamp)
-  journey={route,stops,linked,midnight,number,openedAt:chosen,index,focus:index,center:map.getCenter(),zoom:map.getZoom(),row,scroll:board.scrollTop}
+  journey={route,calls,stops,linked,midnight,number,openedAt:chosen,index,focus:index,center:map.getCenter(),zoom:map.getZoom(),row,scroll:board.scrollTop}
   $('section').hidden=false
   $('#station-board').hidden=true
   $('#journey').hidden=false

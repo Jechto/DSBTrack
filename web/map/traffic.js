@@ -33,13 +33,20 @@ function corridor({path,line}){
   return corridors.get(key)
 }
 
-function estimatePosition(trip,time){
-  const {points,distances,direct,anchors}=corridor(trip)
+const movementCache=new Map()
+function trafficTimes(trip,midnight){
   const calls=schedule.paths[trip.path]
-  let index=0
-  while(index<calls.length-2 && time>=calls[index+1][1])index++
-  const start=calls[index][2],end=calls[index+1][1]
-  const fraction=time<=start?0:(time-start)/(end-start)
+  if(!reportedNumbers.has(trip.number))return calls
+  const cached=movementCache.get(trip.path)
+  if(cached?.midnight===midnight)return cached.times
+  const times=movementTimes(calls,trip.number,midnight)
+  movementCache.set(trip.path,{midnight,times})
+  return times
+}
+
+function estimatePosition(trip,time,times){
+  const {points,distances,direct,anchors}=corridor(trip)
+  const {index,fraction}=legAt(times,time)
   const distance=anchors[index]+fraction*(anchors[index+1]-anchors[index])
   let lo=0,hi=points.length-1
   while(hi-lo>1){
@@ -97,12 +104,17 @@ function drawTraffic(){
       // The service day may be yesterday for a 25:xx departure.
       const day=Math.floor((time-start)/dayMinutes)
       const midnight=day*dayMinutes
-      if(time>=midnight+end || schedule.calendars[service][day-firstDay]!=='1')continue
-      const {point,index,dashed}=estimatePosition(trip,time-midnight)
+      const elapsed=time-midnight
+      if(elapsed>=end+(reportedNumbers.get(trip.number)||0) || schedule.calendars[service][day-firstDay]!=='1')continue
+      const times=trafficTimes(trip,midnight)
+      if(elapsed>=times.at(-1)[1])continue
+      const {point,index,dashed}=estimatePosition(trip,elapsed,times)
       if(!box.contains(point))continue
       const p=map.latLngToContainerPoint(point)
       const nearby=groups.find(g=>Math.abs(g.p.x-p.x)<(compact?19:56) && Math.abs(g.p.y-p.y)<21)
-      const entry={trip,midnight,index,dashed}
+      const calls=schedule.paths[trip.path]
+      const adjusted=times[index][2]!==calls[index][2] || times[index+1][1]!==calls[index+1][1]
+      const entry={trip,midnight,index,dashed,adjusted}
       if(nearby)nearby.entries.push(entry)
       else groups.push({point,p,entries:[entry]})
     }
@@ -126,7 +138,8 @@ function drawTraffic(){
       el.classList.toggle('compact',compact && single)
       el.classList.toggle('group',!single)
       el.dataset.count=entries.length
-      el.title=(single?marker.options.title:entries.length+' services here')+' · Timetable estimate'
+      const source=single && entries[0].adjusted?'Estimate using DSB delays':'Estimated position'
+      el.title=(single?marker.options.title:entries.length+' services here')+' · '+source
       el.setAttribute('aria-label',el.title)
     }
   }

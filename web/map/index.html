@@ -47,7 +47,7 @@
   <label><input type="checkbox" value="Intl">International</label>
 </fieldset>
 <label><i class="train-key"></i>Train estimates<input type="checkbox" checked id="trains"></label>
-<p>Timetable positions · dashed where tracks are unknown</p>
+<p>Estimates use DSB delays when available · dashed where tracks are unknown</p>
 <label>Station pills<input type="checkbox" checked id="stops"></label>
 <label>Station dots<input type="checkbox" checked id="dots"></label>
 <label><i></i>Rail tracks<input type="checkbox" checked id="rail"></label>
@@ -69,12 +69,12 @@
 <div id="journey" hidden>
   <button id="back">‹ Departures</button>
   <h2 id="trip-title"></h2>
-  <div id="trip-progress" title="Based on scheduled stop times and route distance"></div>
+  <div id="trip-progress" title="Based on route distance and stop times adjusted for reported DSB delays"></div>
   <div id="trip-links"></div>
   <div class="trip-row trip-head"><strong id="trip-date"></strong><span>Arrival</span><span>Depart</span></div>
   <div id="calls" aria-label="Scheduled stops"></div>
 </div></section>
 <div id="status" role="status">Loading railway map…</div>
 <script src="leaflet.js"></script><script src="map.js?v=12"></script>
-<script src="route.js?v=6"></script><script src="links.js?v=4"></script><script src="traffic.js?v=3"></script><script src="departures.js?v=18"></script>
+<script src="route.js?v=7"></script><script src="links.js?v=4"></script><script src="traffic.js?v=4"></script><script src="departures.js?v=19"></script>
 </html>
