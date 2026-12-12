@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -109,13 +110,18 @@ func run(ctx context.Context) error {
 	for {
 		messages, err := receiver.ReceiveMessages(ctx, 1, nil)
 		if err != nil {
-			return fmt.Errorf("Service Bus receive failed (%T)", err)
+			return fmt.Errorf("Service Bus receive failed (%s)", serviceBusError(err))
 		}
 		for _, m := range messages {
 			metrics.received.Add(1)
 			begin := time.Now()
 			size, err := forward(ctx, kafka, receiver, m)
 			if err != nil {
+				var busErr *azservicebus.Error
+				if errors.As(err, &busErr) && busErr.Code == azservicebus.CodeLockLost {
+					log.Print("Service Bus message lock lost after Kafka publish; redelivery may produce a duplicate")
+					continue
+				}
 				return err
 			}
 			metrics.publishNanos.Add(uint64(time.Since(begin)))
@@ -129,6 +135,18 @@ func run(ctx context.Context) error {
 			}
 		}
 	}
+}
+
+// Report only SDK-defined codes and types, never error text that might contain credentials.
+func serviceBusError(err error) string {
+	var busErr *azservicebus.Error
+	if errors.As(err, &busErr) {
+		switch busErr.Code {
+		case azservicebus.CodeUnauthorizedAccess, azservicebus.CodeConnectionLost, azservicebus.CodeLockLost, azservicebus.CodeTimeout, azservicebus.CodeNotFound, azservicebus.CodeClosed:
+			return fmt.Sprintf("%T, code=%s", err, busErr.Code)
+		}
+	}
+	return fmt.Sprintf("%T", err)
 }
 
 // AMQP can carry XML as binary data sections or as a string value.
@@ -180,7 +198,13 @@ func forward(ctx context.Context, kafka producer, receiver settler, m *azservice
 		return 0, fmt.Errorf("Kafka publish failed: %w", err)
 	}
 	if err := receiver.CompleteMessage(ctx, m, nil); err != nil {
-		return 0, fmt.Errorf("Service Bus completion failed (%T), duplicate possible", err)
+		return 0, fmt.Errorf("Service Bus completion failed (%s), duplicate possible: %w", serviceBusError(err), &settlementError{err})
 	}
 	return len(body), nil
 }
+
+// Preserve the SDK error for classification without exposing its text in logs.
+type settlementError struct{ err error }
+
+func (e *settlementError) Error() string { return "settlement error" }
+func (e *settlementError) Unwrap() error { return e.err }

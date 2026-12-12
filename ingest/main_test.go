@@ -76,3 +76,17 @@ func TestAMQPBodyFormats(t *testing.T) {
 		}
 	}
 }
+
+func TestSettlementErrorPreservesCodeWithoutLeakingDetails(t *testing.T) {
+	seq := int64(42)
+	now := time.Now()
+	f := &fake{completeErr: &azservicebus.Error{Code: azservicebus.CodeLockLost}}
+	_, err := forward(context.Background(), f, f, &azservicebus.ReceivedMessage{SequenceNumber: &seq, EnqueuedTime: &now, Body: []byte("<Siri/>")})
+	var busErr *azservicebus.Error
+	if !errors.As(err, &busErr) || busErr.Code != azservicebus.CodeLockLost {
+		t.Fatalf("lost SDK error classification: %v", err)
+	}
+	if got := serviceBusError(errors.New("secret")); got != "*errors.errorString" {
+		t.Fatalf("unexpected diagnostic: %s", got)
+	}
+}

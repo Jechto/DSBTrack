@@ -12,7 +12,7 @@ Start at `forward` in [main.go](main.go). It constructs a Kafka record, waits fo
 - `*azservicebus.ReceivedMessage` points to the received message, including the lock needed to complete it.
 - `producer` and `settler` are small interfaces. Any type with the required method satisfies the interface. The tests use a fake instead of cloud credentials.
 
-Then read `run`. It opens both clients once, calls `forward` in a loop and closes clients with `defer`. The context tells blocking calls when Docker asks the process to stop. A failed operation exits the process and Compose restarts it.
+Then read `run`. It opens both clients once, calls `forward` in a loop and closes clients with `defer`. The context tells blocking calls when Docker asks the process to stop. A lost message lock after publishing is logged and the worker continues; other failures exit the process and Compose restarts it. Service Bus errors log SDK codes when available, without logging error text or credentials.
 
 From this directory, run `go test -v ./...` and `go vet ./...`. The container build also runs the tests and compiles a standalone Linux binary. No Go installation is needed on the VPS.
 
