@@ -151,7 +151,7 @@ would help. Reprocess the retained data locally before changing production.
   then completes the Azure message. No train or timestamp filtering here.
   Redelivery after a failed settlement can duplicate a published message.
   [Compose](compose.yaml) configures one broker, one default partition and
-  365-day time retention. This is not a redundant backup.
+  365-day time retention. The [production topic limits](ingest/README.md#provisioning-a-fresh-host) can shorten that window. There is no redundant backup.
 - [History worker](ingest/history.go) independently replays up to 33 days and
   publishes [history.json](https://dsb.jechto.com/map/history.json) about once
   per minute when dirty. [Live delays](ingest/delays.go) and the [activity

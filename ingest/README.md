@@ -54,14 +54,15 @@ To stop or resume live ingestion use `docker compose stop ingest` or `docker com
 
 1. Bind only the project volume's `dsbtrack/data/kafka` directory to `/home/Github/dsbtrack/kafka` persistently. On this host the systemd unit is `home-Github-dsbtrack-kafka.mount`. Verify with `findmnt /home/Github/dsbtrack/kafka`. Create its `store` child on the mounted filesystem, writable by UID 1000. Compose refuses to create a missing source directory.
 2. Place `azure.json` outside Git under `/home/Github/dsbtrack/config`. Use a directory owned by root with group 10001 and mode 0750, and a file readable only by UID 10001 (0400). Supply six JSON strings named `Namespace` (hostname only), `Topic`, `Subscription`, `TenantID`, `ClientID` and `ClientSecret`. After rotating credentials restart ingest.
-3. Before enabling automatic deployment, start Kafka and create the topic once from the repository root.
+3. Before enabling automatic deployment, start Kafka and create both topics once from the repository root.
 
 ```sh
 docker compose up -d --wait kafka
-docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic dsb.raw --partitions 1 --replication-factor 1 --config retention.ms=31536000000 --config cleanup.policy=delete --config segment.ms=86400000
+docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic dsb.raw --partitions 1 --replication-factor 1 --config retention.ms=31536000000 --config cleanup.policy=delete --config segment.ms=86400000 --config retention.bytes=35000000000
+docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic dsb.netex.changes --partitions 1 --replication-factor 1 --config retention.ms=31536000000 --config cleanup.policy=delete --config segment.ms=86400000 --config retention.bytes=5000000000
 docker compose build ingest
 docker compose run --rm --no-deps ingest -peek
 docker compose up -d ingest
 ```
 
-One broker runs both Kafka and its KRaft controller. No Kafka port is published on the host. The 365-day policy deletes expired log segments asynchronously, with daily segment rolls. There is no byte cap. Watch free space and actual growth. A full volume can interrupt ingestion. One replica provides no protection against disk loss. No off-site archive is configured.
+One broker runs both Kafka and its KRaft controller. No Kafka port is published on the host. Kafka removes the oldest closed segments asynchronously when the 365-day or size limit is reached. Segments roll daily. The limits are per partition, so keep one partition per topic or recalculate the budgets. The combined 40 GB target excludes indexes, other files and temporary growth between cleanup passes. Topic settings persist in Kafka metadata across container replacements. For an existing topic, use `kafka-configs.sh --alter` to change the limit because `--if-not-exists` skips existing topics. Watch free space and actual growth. A full volume can interrupt ingestion. One replica provides no protection against disk loss. No off-site archive is configured.

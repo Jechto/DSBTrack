@@ -1,6 +1,6 @@
 # DSBTrack
 
-Independent Danish rail delay project. The public page at https://dsb.jechto.com has a web health endpoint at /healthz. A private [Go ingester](ingest/README.md) forwards Azure Service Bus messages to a single Kafka broker with 365-day retention. The web endpoint checks only the website.
+Independent Danish rail delay project. The public page at https://dsb.jechto.com has a web health endpoint at /healthz. A private [Go ingester](ingest/README.md) forwards Azure Service Bus messages to a single Kafka broker with up to 365 days of retention. The web endpoint checks only the website.
 
 ## Track map
 
@@ -201,7 +201,7 @@ For a local preview, run docker build -t dsbtrack-preview web and docker run --r
 
 ## Monitoring
 
-Open [DSBTrack · Ingest and Kafka](https://dsb.jechto.com/grafana/d/dsbtrack-ingest/) and sign in. Prometheus scrapes the five SIRI receivers, NeTEx and Kafka Exporter every 15 seconds. It keeps up to 14 days or 512 MB of metrics on its own Docker volume. The raw Kafka topic keeps its existing 365-day retention on the Hetzner volume.
+Open [DSBTrack · Ingest and Kafka](https://dsb.jechto.com/grafana/d/dsbtrack-ingest/) and sign in. Prometheus scrapes the five SIRI receivers, NeTEx and Kafka Exporter every 15 seconds. It keeps up to 14 days or 512 MB of metrics on its own Docker volume. Kafka retains up to 365 days on the Hetzner volume. The single-partition topics have separate size limits of 35 GB for `dsb.raw` and 5 GB for `dsb.netex.changes`. See [broker provisioning](ingest/README.md#provisioning-a-fresh-host).
 
 The source panels show uncompressed SIRI XML bytes and acknowledged Kafka batch bytes over the selected time range. Kafka totals include compressed records, batch headers and NeTEx changes. Use the volume panels for actual disk use including indexes and other files. The totals are estimates from counter increases since monitoring began. Choose a full week of samples before estimating annual growth. Optional receivers appear offline when their Compose profiles are disabled.
 
@@ -223,6 +223,6 @@ On the VPS, read the current files under /mnt/HC_Volume_107803506/dsbtrack/data/
 
 Revisions are SHA-256 hashes of the file inventory. Edits to file content, including XML metadata edits, produce a reverse change. Filename export-date changes by themselves do not. For a new file the reverse operation removes it. For a changed or removed file it restores the prior content. Each previous file is gzip-compressed and split into chunks of up to 512 KiB. File-level diffs preserve exact XML. They can repeat content inside a file if the publisher changes a small part of it.
 
-The dsb.netex.changes topic has one partition and 365-day delete retention. Each Kafka transaction contains the reverse file chunks and a final manifest. Read with read_committed. Record keys start with newer revision, then older revision, separated by slashes. The suffix is either manifest or the stable XML path followed by a zero-based six-digit chunk number. To undo a release, make a copy of the newer snapshot, look up its manifest, apply the remove operations and restore each gzip file by concatenating its chunks in order and decompressing. Verify against the previous manifest SHA-256 values before applying an earlier transition. Keep that previous manifest in the reconstructed tree. A retry after Kafka commit can repeat stable record keys, so keep one copy per key.
+The dsb.netex.changes topic has one partition and retains up to 365 days or 5 GB. Each Kafka transaction contains the reverse file chunks and a final manifest. Read with read_committed. Record keys start with newer revision, then older revision, separated by slashes. The suffix is either manifest or the stable XML path followed by a zero-based six-digit chunk number. To undo a release, make a copy of the newer snapshot, look up its manifest, apply the remove operations and restore each gzip file by concatenating its chunks in order and decompressing. Verify against the previous manifest SHA-256 values before applying an earlier transition. Keep that previous manifest in the reconstructed tree. A retry after Kafka commit can repeat stable record keys, so keep one copy per key.
 
 The current tree changes only after the Kafka transaction commits. Dashboard panels show the last successful check, snapshot age, scheduled DSB train and S-train departures today, XML size, worker availability and change topic offset. The departure panel uses NeTEx operating dates and counts each scheduled journey once at its origin, including departures after midnight on their local departure date.
