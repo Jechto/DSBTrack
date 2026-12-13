@@ -50,6 +50,8 @@ mean, median, sample standard deviation and the reverse direction.
 
 See the [delay history investigation](DELAY-HISTORY.md) for missing reports,
 the Pendleren comparison, production checks and suggested replay tests.
+The [European rail data guide](EUROPEAN-RAIL-DATA.md) covers cross-border
+feeds, historical archives and the EU rollout timetable.
 
 The history worker independently replays up to 33 days of dsb.raw and
 publishes stop offsets at /map/history.json once per minute when data
