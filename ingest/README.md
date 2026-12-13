@@ -20,7 +20,8 @@ From this directory, run `go test -v ./...` and `go vet ./...`. The container bu
 
 | Kafka field | Meaning |
 |---|---|
-| Key | Azure sequence number as decimal text, unique within this single source |
+| Key | DSB uses the decimal Azure sequence number. Optional regional sources prefix it with the dataset ID and a colon. |
+| Header `siri-dataset` | Regional dataset ID. Absence denotes legacy DSB 785. |
 | Value | Original XML bytes |
 | Header `message-id` | Azure message ID |
 | Header `enqueued-at` | Azure enqueue time in UTC, useful for backtesting |

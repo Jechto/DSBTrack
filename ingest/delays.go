@@ -29,9 +29,11 @@ type siriCall struct {
 type siriJourney struct {
 	ServiceDay string     `xml:"FramedVehicleJourneyRef>DataFrameRef"`
 	Line       string     `xml:"PublishedLineName"`
+	LineRef    string     `xml:"LineRef"`
 	Reported   time.Time  `xml:"RecordedAtTime"`
 	Number     string     `xml:"TrainNumbers>TrainNumberRef"`
 	Operator   string     `xml:"OperatorRef"`
+	Product    string     `xml:"ProductCategoryRef"`
 	Cancelled  bool       `xml:"Cancellation"`
 	Inaccurate bool       `xml:"PredictionInaccurate"`
 	Estimated  []siriCall `xml:"EstimatedCalls>EstimatedCall"`
@@ -145,6 +147,9 @@ func runDelays(ctx context.Context) error {
 			return batch.Errors()[0].Err
 		}
 		batch.EachRecord(func(r *kgo.Record) {
+			if recordDataset(r) != "785" {
+				return
+			}
 			if changed, err := index.merge(r.Value, zone); err != nil {
 				log.Printf("Skipped invalid SIRI at offset %d", r.Offset)
 			} else if changed > changes.latest.Load() {

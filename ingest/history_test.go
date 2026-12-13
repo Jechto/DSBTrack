@@ -44,6 +44,7 @@ func TestHistoryRecordedCalls(t *testing.T) {
 	arrival := [4]int{8600012, 1441, 0, -1}
 	blockedDeparture := [4]int{8600012, 1442, 2, 0}
 	blockedArrival := [4]int{8600012, 1441, 3, 0}
+	// No forecast can mature before the snapshot has a feed watermark.
 	check(strings.ReplaceAll(body, "RecordedCall", "EstimatedCall"))
 	check(body, arrival)
 	check(body, arrival)
@@ -66,4 +67,54 @@ func TestHistoryRecordedCalls(t *testing.T) {
 	if len(d.snapshot("2026-12-10", 0, 0).Days) != 0 || len(d) != 0 {
 		t.Fatal("expired day retained")
 	}
+}
+
+func TestHistoryForecastRevisions(t *testing.T) {
+	d := make(historyDays)
+	const day = "2026-12-09"
+	const base = `<Siri><ServiceDelivery><EstimatedTimetableDelivery><EstimatedJourneyVersionFrame>
+<EstimatedVehicleJourney><RecordedAtTime>2026-12-09T10:REPORT:00Z</RecordedAtTime>
+<OperatorRef>DSB</OperatorRef><TrainNumbers><TrainNumberRef>612</TrainNumberRef></TrainNumbers>
+<FramedVehicleJourneyRef><DataFrameRef>2026-12-09</DataFrameRef></FramedVehicleJourneyRef>
+<EstimatedCalls><EstimatedCall><StopPointRef>8600512</StopPointRef>
+<AimedDepartureTime>2026-12-09T10:30:00Z</AimedDepartureTime>UPDATE
+</EstimatedCall></EstimatedCalls></EstimatedVehicleJourney>
+</EstimatedJourneyVersionFrame></EstimatedTimetableDelivery></ServiceDelivery></Siri>`
+	update := func(report, field string, recorded bool) {
+		t.Helper()
+		xml := strings.NewReplacer("REPORT", report, "UPDATE", field).Replace(base)
+		if recorded {
+			xml = strings.ReplaceAll(xml, "EstimatedCall", "RecordedCall")
+		}
+		if _, err := d.merge([]byte(xml), time.UTC); err != nil {
+			t.Fatal(err)
+		}
+	}
+	due := time.Date(2026, 12, 9, 10, 35, 0, 0, time.UTC).Unix()
+	check := func(last int64, want ...[4]int) {
+		t.Helper()
+		got := d.snapshot(day, 0, last).Days[day]["612"]
+		if !slices.Equal(got, want) {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+	}
+	const late = "<ExpectedDepartureTime>2026-12-09T10:35:00Z</ExpectedDepartureTime>"
+	const onTime = "<ExpectedDepartureTime>2026-12-09T10:30:00Z</ExpectedDepartureTime>"
+	update("10", late, false)
+	update("11", "<DeparturePlatformName>2</DeparturePlatformName>", false)
+	update("08", onTime, false)
+	check(due - 1)
+	check(due, [4]int{8600512, 630, 5, 5})
+	update("12", onTime, false)
+	check(due, [4]int{8600512, 630, 5, 0})
+	update("13", "<Cancellation>true</Cancellation>", false)
+	update("10", late, false)
+	check(due, [4]int{8600512, 630, 2, 0})
+	update("15", late, false)
+	check(due, [4]int{8600512, 630, 5, 5})
+	update("30", onTime, true)
+	update("31", late, false)
+	check(due, [4]int{8600512, 630, 1, 0})
+	update("32", "<PredictionInaccurate>true</PredictionInaccurate>", false)
+	check(due, [4]int{8600512, 630, 2, 0})
 }

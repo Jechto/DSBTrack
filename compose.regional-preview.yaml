@@ -1,0 +1,6 @@
+# Optional overlay for compose.mirror.yaml only.
+services:
+  history:
+    command: ["-history", "-regional-dir=/regional"]
+    volumes:
+      - ./data/regional:/regional:ro

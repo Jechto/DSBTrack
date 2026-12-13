@@ -3,7 +3,6 @@
 const historyStations=new Set(), historyShapes=new Map()
 const rangeControl=$('#history-range'),fromDate=$('#history-from'),toDate=$('#history-to')
 const historySummary=$('#history-summary')
-const assumeTimes=$('#history-assume')
 const historyPopup=L.popup({className:'history-popup',offset:[0,-10],maxWidth:270})
 historyPopup.on('remove',()=>{
   historyFocus=null
@@ -57,60 +56,69 @@ function rebuildHistory(){
   // recorded call or after the last update of a local snapshot.
   const lo=Math.max(since,first*dayMinutes)
   const hi=Math.min(until,now())
-  const feedStart=historyData?Math.max(lo,civilMinute(historyData.first)):Infinity
-  const feedEnd=historyData?Math.min(hi,civilMinute(historyData.last)):-Infinity
+  const feeds={'785':historyData,...historyData?.regional}
+  const windows={}
+  let feedStart=Infinity,feedEnd=-Infinity
+  for(const [id,feed] of Object.entries(feeds)){
+    if(!feed?.first || (historyLine!=='RE' && id!=='785'))continue
+    const start=Math.max(lo,civilMinute(feed.first)),end=Math.min(hi,civilMinute(feed.last))
+    if(start>end)continue
+    windows[id]={start,end}
+    feedStart=Math.min(feedStart,start)
+    feedEnd=Math.max(feedEnd,end)
+  }
   const legs=new Map()
   // Use the map's service classes, including regional routes with numeric
   // line codes. A train number is only required to match a delay report.
   const trips=Array.from(trafficIndex.values()).filter(t=>filterClass(t.line)===historyLine)
-  let count=0,assumed=0
+  let count=0,forecastCount=0,previews=0,maxGap=0
   for(let day=Math.floor(lo/dayMinutes)-1;day<=Math.floor(hi/dayMinutes);day++){
-    const events=historyData?.days[isoDate(day)]
-    const offsets=new Map()
-    for(const [number,rows] of Object.entries(events||{})){
-      for(const [id,minute,kind,value] of rows)offsets.set(number+'/'+id+'/'+minute+'/'+kind,value)
-    }
+    const active=trips.filter(t=>schedule.calendars[t.service][day-firstDay]==='1')
+    const reports=historyReports(active,schedule,feeds,isoDate(day))
     const seen=new Set()
-    for(const trip of trips){
-      const {path,number,service}=trip
-      if(schedule.calendars[service][day-firstDay]!=='1')continue
+    for(const trip of active){
+      const {path,number}=trip
+      const dataset=historyDataset(trip.line),period=windows[dataset]
+      const report=reports.get(trip)
       const calls=schedule.paths[path]
       for(let i=0;i<calls.length-1;i++){
         const [a,,dep]=calls[i],[b,arr]=calls[i+1]
         if(dep==null || arr==null || arr<dep || day*dayMinutes+dep<lo || day*dayMinutes+arr>hi)continue
         const src=schedule.locations[a],dst=schedule.locations[b]
         const key=src[3]+'/'+dst[3]
-        const id=(number||'path'+path)+'/'+key+'/'+dep+'/'+arr
+        const id=dataset+'/'+(number||'path'+path)+'/'+key+'/'+dep+'/'+arr
         if(seen.has(id))continue
         seen.add(id)
         let leg=legs.get(key)
         if(!leg){
           const shape=historyShape(trip,i)
           const from=schedule.stationNames[a]||stopName(src[0]),to=schedule.stationNames[b]||stopName(dst[0])
-          leg={...shape,key,from,to,planned:0,scheduled:0,depOnly:0,arrOnly:0,both:0,values:[],sum:0,avg:null}
+          leg={...shape,key,from,to,planned:0,scheduled:0,forecasts:0,values:[],sum:0,avg:null,
+            outside:new Set(),adjusted:0,preview:0,excluded:0,invalid:0,missing:0}
           legs.set(key,leg)
           historyStations.add(from)
           historyStations.add(to)
         }
         leg.scheduled++
-        if(day*dayMinutes+dep<feedStart || day*dayMinutes+arr>feedEnd)continue
+        if(!period || day*dayMinutes+dep<period.start || day*dayMinutes+arr>period.end){
+          leg.outside.add(historyOperators[dataset])
+          continue
+        }
         leg.planned++
-        // Minute-resolution stop times sometimes give a zero-length run.
-        // Keep its geometry without inferring a running-time difference.
-        // An empty event list explicitly marks a cancelled train.
-        if(arr===dep || events?.[number]?.length===0)continue
-        const departure=number+'/'+src[3]+'/'+dep
-        const arrival=number+'/'+dst[3]+'/'+arr
-        if(offsets.has(departure+'/2') || offsets.has(arrival+'/3'))continue
-        const x=offsets.get(departure+'/1'),y=offsets.get(arrival+'/0')
-        const delta=(y??0)-(x??0)
-        if(arr-dep+delta<=0)continue
-        if(x==null || y==null){
-          if(!assumeTimes.checked)continue
-          assumed++
-          if(x==null && y==null)leg.both++
-          else if(x==null)leg.depOnly++
-          else leg.arrOnly++
+        const {reason,delta,forecast}=historyPair(report,src[3],dep,dst[3],arr)
+        if(reason){
+          leg[reason]++
+          continue
+        }
+        if(report.adjusted)leg.adjusted++
+        if(feeds[dataset].preview){
+          leg.preview++
+          previews++
+          maxGap=Math.max(maxGap,feeds[dataset].maxGap||0)
+        }
+        if(forecast){
+          leg.forecasts++
+          forecastCount++
         }
         leg.sum+=delta
         leg.values.push(delta)
@@ -122,12 +130,13 @@ function rebuildHistory(){
   historyLegs=[...legs.values()].sort((a,b)=>a.values.length-b.values.length)
   const missing=historyLegs.filter(l=>l.avg==null).length
   if(historyData)historySummary.textContent=historyLegs.length
-    ?count.toLocaleString('en-GB')+' runs · '+(assumeTimes.checked
-      ?assumed.toLocaleString('en-GB')+' using planned times'
-      :missing+'/'+historyLegs.length+' sections without data')
+    ?count.toLocaleString('en-GB')+' runs · '+forecastCount.toLocaleString('en-GB')+' using forecasts · '+
+      missing+'/'+historyLegs.length+' sections without data'
     :'No scheduled sections in this range.'
   $('#history-span').textContent=feedStart<=feedEnd
-    ?historyStamp(feedStart)+' – '+historyStamp(feedEnd)+' · Copenhagen'
+    ?historyStamp(feedStart)+' – '+historyStamp(feedEnd)+' · Copenhagen'+
+      (previews?' · '+previews+' via Transitous preview':'')+
+      (maxGap?' · Longest sample gap '+Math.ceil(maxGap/60)+' min':'')
     :'No feed coverage in this range'
   const focused=legs.get(historyFocus)
   if(focused)historyPopup.setContent(historyDetails(focused))
@@ -164,15 +173,15 @@ function historyDetails(leg){
     stat('Median',signed(median)+' min',median)
     stat('Standard deviation',sd==null?'Need 2 runs':sd.toFixed(2)+' min')
   }else historyDetail.append(node('div','No usable time reports'))
-  historyDetail.append(node('div',leg.planned
-    ?n+' of '+leg.planned+' scheduled runs included'
-    :'No data · '+leg.scheduled+' scheduled runs outside feed window'))
-  if(leg.depOnly || leg.arrOnly || leg.both){
-    historyDetail.append(node('div','Assumed on time'))
-    if(leg.depOnly)stat('Departure only',leg.depOnly)
-    if(leg.arrOnly)stat('Arrival only',leg.arrOnly)
-    if(leg.both)stat('Both stops',leg.both)
-  }
+  historyDetail.append(node('div',n+' of '+leg.scheduled+' scheduled runs included'))
+  if(leg.forecasts)stat('Runs using forecasts',leg.forecasts)
+  if(leg.preview)stat('Transitous preview',leg.preview)
+  if(leg.adjusted)stat('NT timetable matches',leg.adjusted)
+  if(leg.excluded)stat('Cancelled or flagged',leg.excluded)
+  if(leg.invalid)stat('Invalid duration',leg.invalid)
+  if(leg.missing)stat('Missing time reports',leg.missing)
+  if(leg.outside.size)historyDetail.append(node('div',
+    (leg.scheduled-leg.planned)+' outside feed coverage · '+[...leg.outside].join(', ')))
   const reverse=historyLegs.find(l=>l.from===leg.to && l.to===leg.from)
   if(reverse){
     const swap=node('button','⇄ Reverse direction · '+(reverse.avg==null?'No data':signed(reverse.avg)+' min'))
@@ -262,7 +271,6 @@ function drawHistory(){
   for(const {leg,line,screen} of lines.reverse()){
     if(line.length<2)continue
     const empty=leg.avg==null
-    const plannedOnly=!empty && leg.both===leg.values.length
     if(empty && leg.key!==historyFocus && screen[0].distanceTo(screen.at(-1))<62)continue
     // Alternate label positions so the opposite direction has room too.
     let label
@@ -273,7 +281,7 @@ function drawHistory(){
       const dir=p.subtract(q)
       const len=Math.hypot(dir.x,dir.y)
       if(!len)continue
-      const w=empty || plannedOnly?43:29
+      const w=empty?43:29
       const offset=(Math.abs(dir.y)*w+Math.abs(dir.x)*12)/len+8
       const pos=p.add(L.point(-dir.y,dir.x).multiplyBy(offset/len))
       if(!reserve(pos,w,12))continue
@@ -282,21 +290,21 @@ function drawHistory(){
     }
     if(!label)continue
     const {dir,pos}=label
-    const tag=node('span',empty?'No data':plannedOnly?'0.0 plan':signed(leg.avg))
+    const tag=node('span',empty?'No data':signed(leg.avg))
     const arrow=node('b','➜')
     arrow.style.transform='rotate('+Math.atan2(dir.y,dir.x)+'rad)'
     tag.prepend(arrow)
     tag.style.color=deltaTextColor(leg.avg)
     tag.title=leg.from+' → '+leg.to
     const at=map.containerPointToLatLng(pos)
-    badge(at,tag,'history-value',[empty || plannedOnly?40:26,11],()=>showHistoryLeg(leg,at))
+    badge(at,tag,'history-value',[empty?40:26,11],()=>showHistoryLeg(leg,at))
   }
 }
 
 async function loadHistory(){
   if(historyBusy)return
   historyBusy=true
-  if(!historyData)historySummary.textContent='Loading recorded calls…'
+  if(!historyData)historySummary.textContent='Loading time reports…'
   try{
     const response=await fetch('history.json',{cache:'no-cache',signal:AbortSignal.timeout(20000)})
     if(!response.ok)throw Error(response.statusText)
@@ -339,5 +347,4 @@ rangeControl.onchange=()=>{
   rebuildHistory()
 }
 fromDate.onchange=toDate.onchange=rebuildHistory
-assumeTimes.onchange=rebuildHistory
 setInterval(()=>{if(historyMode && !document.hidden)loadHistory()},60000)

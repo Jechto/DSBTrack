@@ -33,7 +33,7 @@ func TestForward(t *testing.T) {
 	m := &azservicebus.ReceivedMessage{SequenceNumber: &seq, EnqueuedTime: &now, MessageID: "test", Body: []byte("<Siri/>")}
 	ctx := context.Background()
 	f := &fake{}
-	if _, err := forward(ctx, f, f, m); err != nil {
+	if _, err := forward(ctx, f, f, m, "785"); err != nil {
 		t.Fatal(err)
 	}
 	r := f.record
@@ -41,16 +41,31 @@ func TestForward(t *testing.T) {
 		t.Fatal("incorrect forwarding")
 	}
 	f = &fake{publishErr: errors.New("offline")}
-	if _, err := forward(ctx, f, f, m); err == nil || f.completed {
+	if _, err := forward(ctx, f, f, m, "785"); err == nil || f.completed {
 		t.Fatal("must not complete on publish failure")
 	}
 	f = &fake{completeErr: errors.New("lock lost")}
-	if _, err := forward(ctx, f, f, m); err == nil || !f.completed {
+	if _, err := forward(ctx, f, f, m, "785"); err == nil || !f.completed {
 		t.Fatal("must report settlement failure")
 	}
 	f = &fake{}
-	if _, err := forward(ctx, f, f, &azservicebus.ReceivedMessage{}); err == nil || f.record != nil || f.completed {
+	if _, err := forward(ctx, f, f, &azservicebus.ReceivedMessage{}, "785"); err == nil || f.record != nil || f.completed {
 		t.Fatal("must reject missing metadata")
+	}
+}
+
+func TestRegionalForward(t *testing.T) {
+	seq, now := int64(42), time.Now()
+	m := &azservicebus.ReceivedMessage{SequenceNumber: &seq, EnqueuedTime: &now, Body: []byte("<Siri/>")}
+	f := &fake{}
+	if _, err := forward(context.Background(), f, f, m, "789"); err != nil {
+		t.Fatal(err)
+	}
+	if !f.completed || string(f.record.Key) != "789:42" || recordDataset(f.record) != "789" || string(f.record.Value) != "<Siri/>" {
+		t.Fatal("regional source identity or body lost")
+	}
+	if recordDataset(&kgo.Record{}) != "785" || receiverConfig("unknown") != "" {
+		t.Fatal("unexpected dataset fallback")
 	}
 }
 
@@ -59,7 +74,7 @@ func TestEmptyBodyIsNeverCompleted(t *testing.T) {
 	now := time.Now()
 	f := &fake{}
 	m := &azservicebus.ReceivedMessage{SequenceNumber: &seq, EnqueuedTime: &now}
-	if _, err := forward(context.Background(), f, f, m); err == nil || f.record != nil || f.completed {
+	if _, err := forward(context.Background(), f, f, m, "785"); err == nil || f.record != nil || f.completed {
 		t.Fatal("empty body acknowledged")
 	}
 }
@@ -81,7 +96,7 @@ func TestSettlementErrorPreservesCodeWithoutLeakingDetails(t *testing.T) {
 	seq := int64(42)
 	now := time.Now()
 	f := &fake{completeErr: &azservicebus.Error{Code: azservicebus.CodeLockLost}}
-	_, err := forward(context.Background(), f, f, &azservicebus.ReceivedMessage{SequenceNumber: &seq, EnqueuedTime: &now, Body: []byte("<Siri/>")})
+	_, err := forward(context.Background(), f, f, &azservicebus.ReceivedMessage{SequenceNumber: &seq, EnqueuedTime: &now, Body: []byte("<Siri/>")}, "785")
 	var busErr *azservicebus.Error
 	if !errors.As(err, &busErr) || busErr.Code != azservicebus.CodeLockLost {
 		t.Fatalf("lost SDK error classification: %v", err)

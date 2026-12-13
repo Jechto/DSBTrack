@@ -17,27 +17,60 @@ import (
 // before reducing offsets to timetable minutes.
 const recordedCallTolerance = 60 * time.Second
 
-// One current observation per scheduled event, including zero and early
-// offsets. Keep invalid revisions as tombstones against out-of-order replay.
 type historyKey struct{ stop, minute, departure int }
+
 type observation struct {
-	at      int64
+	at, due int64
 	offset  int
-	usable  bool
-	flagged bool
 }
+
+// Keep the latest revision per source so a late cancellation can invalidate
+// an old recording without discarding a subsequent forecast correction.
+type historyEvent struct {
+	actual, recorded, forecast observation
+	blockedAt                  int64
+}
+
+func (e historyEvent) value(last int64, kind int) (int, int, bool) {
+	v := e.actual
+	if v.at > e.blockedAt {
+		return kind, v.offset, v.due <= v.at+recordedCallTolerance.Milliseconds()
+	}
+	v = e.recorded
+	if v.at > e.blockedAt && v.due <= v.at+recordedCallTolerance.Milliseconds() {
+		return kind, v.offset, true
+	}
+	// A recorded prediction beyond the tolerance is still a forecast.
+	if e.forecast.at > v.at {
+		v = e.forecast
+	}
+	if v.at <= e.blockedAt {
+		return 3 - kind, 0, true
+	}
+	// Kinds 4 and 5 distinguish forecasts from recorded arrivals/departures.
+	return kind + 4, v.offset, v.due <= last*1000
+}
+
 type historyTrip struct {
 	cancelled bool
-	events    map[historyKey]observation
+	events    map[historyKey]historyEvent
 }
 type historyDays map[string]map[string]*historyTrip
 type historySnapshot struct {
-	First int64                          `json:"first"`
-	Last  int64                          `json:"last"`
-	Days  map[string]map[string][][4]int `json:"days"`
+	First    int64                          `json:"first"`
+	Last     int64                          `json:"last"`
+	Days     map[string]map[string][][4]int `json:"days"`
+	Regional map[string]historySnapshot     `json:"regional,omitempty"`
+	Patterns map[string]map[string][][3]int `json:"patterns,omitempty"`
+	Preview  bool                           `json:"preview,omitempty"`
+	MaxGap   int64                          `json:"maxGap,omitempty"`
 }
 
 func (days historyDays) merge(body []byte, zone *time.Location) (time.Time, error) {
+	return days.mergeDataset("785", body, zone)
+}
+
+func (days historyDays) mergeDataset(id string, body []byte, zone *time.Location) (time.Time, error) {
 	var envelope struct {
 		Response time.Time     `xml:"ServiceDelivery>ResponseTimestamp"`
 		Trips    []siriJourney `xml:"ServiceDelivery>EstimatedTimetableDelivery>EstimatedJourneyVersionFrame>EstimatedVehicleJourney"`
@@ -46,8 +79,8 @@ func (days historyDays) merge(body []byte, zone *time.Location) (time.Time, erro
 		return time.Time{}, err
 	}
 	for _, trip := range envelope.Trips {
-		number := strings.TrimLeft(trip.Number, "0")
-		if trip.Operator != "DSB" || number == "" || trip.Reported.IsZero() || strings.HasPrefix(trip.Line, "Togbus") || (len(trip.Recorded) == 0 && !trip.Cancelled) {
+		number := historyNumber(id, trip)
+		if number == "" || trip.Reported.IsZero() || strings.HasPrefix(trip.Line, "Togbus") {
 			continue
 		}
 		day, err := time.Parse(time.DateOnly, trip.ServiceDay)
@@ -61,13 +94,13 @@ func (days historyDays) merge(body []byte, zone *time.Location) (time.Time, erro
 		}
 		train := trains[number]
 		if train == nil {
-			train = &historyTrip{events: make(map[historyKey]observation)}
+			train = &historyTrip{events: make(map[historyKey]historyEvent)}
 			trains[number] = train
 		}
 		if trip.Cancelled {
 			train.cancelled = true
 		}
-		for _, c := range trip.Recorded {
+		for i, c := range append(trip.Estimated, trip.Recorded...) {
 			id, err := strconv.Atoi(c.Stop)
 			if err != nil || id <= 0 {
 				continue
@@ -82,15 +115,25 @@ func (days historyDays) merge(body []byte, zone *time.Location) (time.Time, erro
 				minute := int(time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), local.Minute(), 0, 0, time.UTC).Sub(day) / time.Minute)
 				key := historyKey{id, minute, kind}
 				at := trip.Reported.UnixMilli()
-				if train.events[key].at > at {
+				event := train.events[key]
+				if c.Cancelled || c.Extra || c.Inaccurate || trip.Inaccurate {
+					event.blockedAt = max(event.blockedAt, at)
+					train.events[key] = event
 					return
 				}
+				target := &event.forecast
 				if !actual.IsZero() {
 					expected = actual
+					target = &event.actual
+				} else if i >= len(trip.Estimated) {
+					target = &event.recorded
 				}
-				flagged := c.Cancelled || c.Extra || c.Inaccurate || trip.Inaccurate
-				valid := !expected.IsZero() && !expected.After(trip.Reported.Add(recordedCallTolerance)) && !flagged
-				train.events[key] = observation{at, int(expected.Unix()/60 - aim.Unix()/60), valid, flagged}
+				if expected.IsZero() || at <= event.blockedAt || at < target.at {
+					return
+				}
+				*target = observation{at: at, due: expected.UnixMilli(),
+					offset: int(expected.Unix()/60 - aim.Unix()/60)}
+				train.events[key] = event
 			}
 			save(0, c.Arrival, c.ExpectedIn, c.ActualIn)
 			save(1, c.Departure, c.ExpectedOut, c.ActualOut)
@@ -100,7 +143,7 @@ func (days historyDays) merge(body []byte, zone *time.Location) (time.Time, erro
 }
 
 func (days historyDays) snapshot(cutoff string, first, last int64) historySnapshot {
-	out := historySnapshot{first, last, make(map[string]map[string][][4]int)}
+	out := historySnapshot{First: first, Last: last, Days: make(map[string]map[string][][4]int)}
 	for date, trains := range days {
 		if date < cutoff {
 			delete(days, date)
@@ -114,11 +157,8 @@ func (days historyDays) snapshot(cutoff string, first, last int64) historySnapsh
 				continue
 			}
 			for k, v := range t.events {
-				if v.usable {
-					rows[number] = append(rows[number], [4]int{k.stop, k.minute, k.departure, v.offset})
-				} else if v.flagged {
-					// Kinds 2 and 3 block fallback for a rejected departure or arrival.
-					rows[number] = append(rows[number], [4]int{k.stop, k.minute, 3 - k.departure, 0})
+				if kind, offset, ok := v.value(last, k.departure); ok {
+					rows[number] = append(rows[number], [4]int{k.stop, k.minute, kind, offset})
 				}
 			}
 		}
@@ -140,8 +180,11 @@ func runHistory(ctx context.Context) error {
 		return err
 	}
 	defer client.Close()
-	days := make(historyDays)
-	var first, last int64
+	feeds := make(historyFeeds)
+	preview, err := readRegionalPreview(*regionalDir, zone)
+	if err != nil {
+		return err
+	}
 	var next time.Time
 	var target int64
 	dirty, ready := false, false
@@ -160,18 +203,10 @@ func runHistory(ctx context.Context) error {
 				if r.Offset+1 >= target {
 					ready = true
 				}
-				at, err := days.merge(r.Value, zone)
-				if err != nil {
+				if err := feeds.add(recordDataset(r), r.Value, zone, r.Timestamp); err != nil {
 					log.Printf("Skipped invalid history at offset %d", r.Offset)
 					continue
 				}
-				if at.IsZero() {
-					at = r.Timestamp
-				}
-				if first == 0 || first > at.Unix() {
-					first = at.Unix()
-				}
-				last = max(last, at.Unix())
 				dirty = true
 			}
 		})
@@ -181,7 +216,7 @@ func runHistory(ctx context.Context) error {
 		}
 		// Keep the preceding service date for overnight trips.
 		cutoff := now.AddDate(0, 0, -32).Format(time.DateOnly)
-		body, err := json.Marshal(days.snapshot(cutoff, first, last))
+		body, err := json.Marshal(feeds.snapshot(cutoff, preview))
 		if err != nil {
 			return err
 		}

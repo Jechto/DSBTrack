@@ -6,5 +6,6 @@ data/
 *.log
 
 azure.json
+azure-*.json
 /ingest/ingest
 /ingest/ingest.exe

@@ -26,9 +26,9 @@ function delay(number,id,at,kind){
 function setTime(el,text,minutes){
   el.textContent=text
   if(minutes){
-    const extra=node('em',' +'+minutes)
+    const extra=node('em','+'+minutes)
     extra.title='DSB reported delay in minutes'
-    el.append(extra)
+    el.append(' ',extra)
   }
 }
 async function refreshDelays(){
@@ -554,7 +554,9 @@ function drawJourney(){
       .bindTooltip(node('span',branch?trip.service+' · '+s.label:s.link||s.label),{direction:'top',offset:[0,-10]})
       .on('click',()=>focusStop(i,trip)).addTo(overlay)
     // Keep every stop marker, placing time labels only where they fit.
-    const w=Math.ceil(labelMeasure.measureText(label).width)+18
+    const late=i===0?s.lateOut:s.lateIn
+    const badgePadding=branch && late?4:0 // .trip-label.link-label em
+    const w=Math.ceil(labelMeasure.measureText(label).width)+18+badgePadding
     for(const dx of [15,-w-15]){
       const x=p.x+dx,y=p.y
       if(x<2||x+w>size.x-2||y<0||y>size.y)continue
@@ -563,7 +565,7 @@ function drawJourney(){
       if(placed.some(q=>Math.abs(q.y-y)<31&&q.x<x+w+4&&q.right>x-4))continue
       placed.push({x,y,right:x+w})
       const html=node('span','')
-      setTime(html,(branch && s===trip.endpoint?trip.service+' · ':'')+s.timeLabel,i===0?s.lateOut:s.lateIn)
+      setTime(html,(branch && s===trip.endpoint?trip.service+' · ':'')+s.timeLabel,late)
       if(i===0)html.append(' dep.')
       badge(s.point,html,'trip-label'+style,[-dx,13],()=>focusStop(i,trip))
       break

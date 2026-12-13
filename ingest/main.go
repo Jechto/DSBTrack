@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -26,10 +27,11 @@ type config struct {
 }
 
 var peek = flag.Bool("peek", false, "inspect one message without publishing or completing it")
+var dataset = flag.String("dataset", "785", "Dataudveksleren SIRI dataset for this receiver")
 
 var netex = flag.Bool("netex", false, "refresh the DSB rail timetable daily")
 var delays = flag.Bool("delays", false, "publish recent DSB stop delays for the map")
-var history = flag.Bool("history", false, "publish recorded stop offsets for the delay map")
+var history = flag.Bool("history", false, "publish historical stop offsets for the delay map")
 var netexOnce = flag.Bool("netex-once", false, "refresh the DSB rail timetable once")
 var netexImport = flag.String("netex-import", "", "import one NeTEx ZIP and exit")
 
@@ -52,14 +54,73 @@ func main() {
 	}
 }
 
-func run(ctx context.Context) error {
-	data, err := os.ReadFile("/run/dsb/azure.json")
+func receiverConfig(id string) string {
+	switch id {
+	case "785":
+		return "/run/dsb/azure.json"
+	case "787", "789", "800":
+		return "/run/dsb/azure-" + id + ".json"
+	}
+	return ""
+}
+
+// Old records predate the optional regional receivers and belong to DSB.
+func recordDataset(r *kgo.Record) string {
+	for _, h := range r.Headers {
+		if h.Key == "siri-dataset" {
+			return string(h.Value)
+		}
+	}
+	return "785"
+}
+
+func readConfig(path string) (config, error) {
+	data, err := os.ReadFile(path)
 	if err != nil {
-		return err
+		return config{}, err
 	}
 	var cfg config
 	if err := json.Unmarshal(data, &cfg); err != nil {
-		return fmt.Errorf("invalid Azure config")
+		return config{}, errors.New("invalid Azure config")
+	}
+	return cfg, nil
+}
+
+func regionalConfig(primary, cfg config) (config, error) {
+	if cfg.Namespace == "" {
+		cfg.Namespace = primary.Namespace
+	}
+	if cfg.Topic == "" || cfg.Subscription == "" ||
+		(strings.EqualFold(cfg.Namespace, primary.Namespace) && strings.EqualFold(cfg.Topic, primary.Topic) &&
+			strings.EqualFold(cfg.Subscription, primary.Subscription)) {
+		return config{}, errors.New("regional receiver requires a distinct topic and subscription pair")
+	}
+	if cfg.ClientID == "" && cfg.TenantID == "" && cfg.ClientSecret == "" {
+		cfg.ClientID, cfg.TenantID, cfg.ClientSecret = primary.ClientID, primary.TenantID, primary.ClientSecret
+	} else if cfg.ClientID == "" || cfg.TenantID == "" || cfg.ClientSecret == "" {
+		return config{}, errors.New("incomplete regional credentials")
+	}
+	return cfg, nil
+}
+
+func run(ctx context.Context) error {
+	path := receiverConfig(*dataset)
+	if path == "" {
+		return errors.New("unsupported SIRI dataset")
+	}
+	cfg, err := readConfig(path)
+	if err != nil {
+		return err
+	}
+	if *dataset != "785" {
+		primary, err := readConfig(receiverConfig("785"))
+		if err != nil {
+			return err
+		}
+		cfg, err = regionalConfig(primary, cfg)
+		if err != nil {
+			return err
+		}
 	}
 	cred, err := azidentity.NewClientSecretCredential(cfg.TenantID, cfg.ClientID, cfg.ClientSecret, nil)
 	if err != nil {
@@ -121,7 +182,7 @@ func run(ctx context.Context) error {
 		for _, m := range messages {
 			metrics.received.Add(1)
 			begin := time.Now()
-			size, err := forward(ctx, kafka, receiver, m)
+			size, err := forward(ctx, kafka, receiver, m, *dataset)
 			if err != nil {
 				var busErr *azservicebus.Error
 				if errors.As(err, &busErr) && busErr.Code == azservicebus.CodeLockLost {
@@ -181,7 +242,7 @@ type settler interface {
 	CompleteMessage(context.Context, *azservicebus.ReceivedMessage, *azservicebus.CompleteMessageOptions) error
 }
 
-func forward(ctx context.Context, kafka producer, receiver settler, m *azservicebus.ReceivedMessage) (int, error) {
+func forward(ctx context.Context, kafka producer, receiver settler, m *azservicebus.ReceivedMessage, id string) (int, error) {
 	if m.SequenceNumber == nil || m.EnqueuedTime == nil {
 		return 0, fmt.Errorf("missing Service Bus metadata")
 	}
@@ -198,6 +259,11 @@ func forward(ctx context.Context, kafka producer, receiver settler, m *azservice
 			{Key: "message-id", Value: []byte(m.MessageID)},
 			{Key: "enqueued-at", Value: []byte(m.EnqueuedTime.UTC().Format(time.RFC3339Nano))},
 		},
+	}
+	// Azure sequence numbers are scoped to a subscription. Preserve legacy DSB keys.
+	if id != "785" {
+		record.Key = append([]byte(id+":"), record.Key...)
+		record.Headers = append(record.Headers, kgo.RecordHeader{Key: "siri-dataset", Value: []byte(id)})
 	}
 	// Order matters. If Kafka fails, leave the Azure message unacknowledged.
 	if err := kafka.ProduceSync(ctx, record).FirstErr(); err != nil {

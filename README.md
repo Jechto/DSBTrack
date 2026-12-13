@@ -52,24 +52,77 @@ See the [delay history investigation](DELAY-HISTORY.md) for missing reports,
 the Pendleren comparison, production checks and suggested replay tests.
 
 The history worker independently replays up to 33 days of dsb.raw and
-publishes recorded stop offsets at /map/history.json once per minute
-when data changes. It uses actual times when available, otherwise DSB
-expected times in recorded calls. The history worker accepts timestamps
-up to 60 seconds after RecordedAtTime, inclusive, before rounding to minutes.
-This tolerance does not admit EstimatedCalls or change live tracking.
+publishes stop offsets at /map/history.json once per minute when data
+changes. Actual times take priority, followed by recorded calls within
+60 seconds of RecordedAtTime or earlier. Otherwise the latest valid
+forecast for that event counts once the feed reaches its predicted time.
+The map counts runs using forecasts in the legend and section popup.
+An estimate of five minutes late stays at +5 unless corrected or invalidated.
+This historical fallback does not change live tracking.
 Both delay workers treat omitted times as unchanged for that event.
 An omission never renews a live estimate. Explicit corrections, cancellations
 and accuracy flags still apply. The map joins offsets by service date,
-number, station, event and scheduled minute. Each scheduled leg must fit
+operator feed, number, station, event and scheduled minute. NT has a
+[separate timetable match](DELAY-HISTORY.md#regional-preview) for changed
+train numbers. Each scheduled leg must fit
 inside the window. Its net time is arrival delay minus departure delay,
-excluding station dwell. By default each missing time uses the timetable,
-so two missing reports contribute zero. This can dilute delays or create
-apparent losses or recoveries. The section popup counts assumptions.
-Uncheck the option in the legend to require both reports. Flagged
+excluding station dwell. Both reports are required for each section.
+A reported zero counts. Missing times stay unknown, even when the
+timetable includes the train. Other complete sections of the same
+journey still count. The popup shows included and scheduled runs. Flagged
 departures and arrivals (event kinds 2 and 3), cancelled journeys
 (explicit empty event list) and nonpositive
 durations are excluded. Green means a mean below −0.5 min, red above
 +0.5 min, light gray within that interval and dashed gray no observations.
+
+Run `node ops/check-history.cjs` to check regional matching. To audit a
+saved map snapshot with the bundled GTFS timetable, pass its filename and
+two inclusive Copenhagen dates, for example
+`node ops/check-history.cjs data/history.json 2026-12-09 2026-12-11`.
+The audit includes all scheduled sections for those days, even later
+today. The UI stops at the current minute. Forecast counts are a subset
+of paired reports.
+
+### Optional regional subscriptions
+
+The [regional audit](DELAY-HISTORY.md#regional-coverage-audit-13-december-2026)
+maps GTFS lines to Dataudveksleren datasets. Follow the
+[AMQP guide](https://vejdirektoratet.atlassian.net/wiki/spaces/DP/pages/3235643466/AMQP%2B-%2BModtag%2Bbeskeder)
+to link a service account to each desired dataset. Leave the existing
+DSB subscription and azure.json in place. Each extra receiver has its own
+configuration file alongside azure.json, with the same protected file
+permissions. For example, azure-789.json can reuse the DSB credentials.
+
+```json
+{"Topic":"<topic from the 789 AMQP address>","Subscription":"<789 subscription>"}
+```
+
+Set Namespace to the hostname only if it differs. For a different account
+provide TenantID, ClientID and ClientSecret together. Do not copy secrets
+into the repository. Never share a topic/subscription pair between
+receivers as they would compete for messages.
+
+| Dataset | File | Compose profile | Receiver |
+|---|---|---|---|
+| DSB Vores Tog | azure-789.json | siri-789 | regional-789 |
+| NT | azure-787.json | siri-787 | regional-787 |
+| Öresundståg / Skånetrafiken | azure-800.json | siri-800 | regional-800 |
+
+Once deployed with the new history and live consumers, test one subscription
+at a time on the host. A peek leaves the queued message untouched.
+
+```sh
+docker compose --profile siri-789 run --rm --no-deps regional-789 -dataset=789 -peek
+docker compose --profile siri-789 up -d regional-789
+```
+
+For ongoing deployments set COMPOSE_PROFILES in the deployer's environment
+to the comma-separated profiles provisioned on the host. Check disk growth
+and Kafka latency before enabling more feeds. The raw archive includes
+non-rail traffic on mixed subscriptions such as NT. Regional events only
+affect history. Each source uses its own time window and cancellation keys.
+The history consumer exposes additional feeds under `regional[dataset]`.
+There is no historical retrieval of events from before subscription.
 
 ## Local Kafka mirror
 
@@ -100,6 +153,25 @@ topics exclusive to this writer. Use separate topics for experiments.
 
 The local broker uses a persistent Docker volume. Treat that volume as
 private production data. The local stack does not start the Azure ingester.
+
+### Optional local regional preview
+
+The [Transitous Denmark configuration](https://github.com/public-transport/transitous/blob/main/feeds/dk.json)
+lists a public conversion of Rejsekort & Rejseplan A/S event data. Its
+HTTP-only snapshots are suitable for local comparisons. They are sampled,
+may miss corrections, and must stay outside the production archive. To
+replay saved snapshots locally, use the following commands.
+
+```powershell
+python ops/regional-preview.py data/first.xml data/second.xml
+docker compose -f compose.mirror.yaml -f compose.regional-preview.yaml up -d --build --wait history web
+```
+
+The script writes filtered XML under ignored data/regional. The preview
+loads those files at history worker startup. After adding more snapshots,
+restart the local history worker. A direct Kafka feed takes precedence for
+its entire dataset. Start the regular mirror without the preview overlay
+to return to Kafka alone. The comparison never publishes to Kafka.
 
 ## Deployment
 
