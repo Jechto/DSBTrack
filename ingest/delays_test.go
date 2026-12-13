@@ -25,26 +25,58 @@ func TestDelayIndex(t *testing.T) {
 	index := make(delayIndex)
 	merge := func(body string) {
 		t.Helper()
-		if _, err := index.merge([]byte(body), zone); err != nil {
+		if _, err := index.merge("785", []byte(body), zone); err != nil {
 			t.Fatal(err)
 		}
 	}
 	now := time.Date(2026, 12, 12, 15, 12, 0, 0, time.UTC)
 	merge(xmlBody)
-	got := index.snapshot(now)
+	regional := make(delayIndex)
+	for _, src := range []struct{ id, op, product, line string }{
+		{"785", "DSB", "004", "RE"},
+		{"787", "NT", "065", "75"},
+		{"789", "DSB Vores Tog", "030", "030"},
+		{"800", "Skånetrafiken", "080", "802"},
+		{"801", "DSB S-tog", "006", "A"},
+		{"787", "NT", "013", "75"},
+	} {
+		body := strings.Replace(xmlBody, "<OperatorRef>DSB</OperatorRef>",
+			"<OperatorRef>"+src.op+"</OperatorRef><ProductCategoryRef>"+src.product+"</ProductCategoryRef>"+
+				"<LineRef>"+src.line+"</LineRef><FramedVehicleJourneyRef><DataFrameRef>2026-12-12</DataFrameRef></FramedVehicleJourneyRef>", 1)
+		changed, err := regional.merge(src.id, []byte(body), zone)
+		if err != nil || (changed > 0) != (src.product != "013") {
+			t.Fatalf("unexpected activity for %v: %d %v", src, changed, err)
+		}
+	}
+	if _, err := regional.merge("785", []byte(strings.ReplaceAll(xmlBody, "16:23", "16:20")), zone); err != nil {
+		t.Fatal(err)
+	}
+	live := regional.snapshot(now)
+	for _, id := range []string{"789", "800", "801"} {
+		if live.Delays[id+":2348/8600223/2026-12-12T16:20/a"] != 3 {
+			t.Fatalf("DSB correction affected %s", id)
+		}
+	}
+	if len(live.Delays) != 6 || len(live.NT["2026-12-12"]["75:2348"]) != 2 {
+		t.Fatalf("unexpected source breakdown %+v", live)
+	}
+	if expired := regional.snapshot(now.Add(time.Hour)); len(expired.Delays)+len(expired.NT) != 0 {
+		t.Fatal("regional forecasts did not expire")
+	}
+	got := index.snapshot(now).Delays
 	if len(got) != 2 || got["2348/8600223/2026-12-12T16:20/a"] != 3 || got["2348/8600223/2026-12-12T16:21/d"] != 2 {
 		t.Fatalf("unexpected stop delays %v", got)
 	}
 	merge(strings.NewReplacer("15:10:23", "15:11:23", "ExpectedDepartureTime>2026-12-12T16:23", "ExpectedDepartureTime>2026-12-12T16:21").Replace(xmlBody))
 	merge(xmlBody)
-	if len(index.snapshot(now)) != 1 {
+	if len(index.snapshot(now).Delays) != 1 {
 		t.Fatal("older report replaced an on-time correction")
 	}
-	if len(index.snapshot(now.Add(time.Hour))) != 0 {
+	if len(index.snapshot(now.Add(time.Hour)).Delays) != 0 {
 		t.Fatal("stale forecast")
 	}
 	merge(strings.NewReplacer("EstimatedCall", "RecordedCall", "ExpectedArrivalTime", "ActualArrivalTime", "16:20:00+01:00", "23:20:00Z", "16:23:00+01:00", "23:23:00Z").Replace(xmlBody))
-	if index.snapshot(now.Add(time.Hour))["2348/8600223/2026-12-13T00:20/a"] != 3 {
+	if index.snapshot(now.Add(time.Hour)).Delays["2348/8600223/2026-12-13T00:20/a"] != 3 {
 		t.Fatal("recorded arrival missed midnight in Copenhagen")
 	}
 }
@@ -61,7 +93,7 @@ func TestLastDelayFilter(t *testing.T) {
 			"<AimedArrivalTime>2026-12-12T16:00:00Z</AimedArrivalTime>" + expected +
 			"</EstimatedCall></EstimatedCalls></EstimatedVehicleJourney>" +
 			"</EstimatedJourneyVersionFrame></EstimatedTimetableDelivery></ServiceDelivery></Siri>"
-		got, err := index.merge([]byte(body), time.UTC)
+		got, err := index.merge("785", []byte(body), time.UTC)
 		var want int64
 		if changed {
 			want = stamp.UnixMilli()

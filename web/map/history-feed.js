@@ -8,6 +8,34 @@ function historyDataset(line){
   return '785'
 }
 
+// Keep legacy DSB keys. NT uses the matched path rather than its feed number.
+function liveNumber(line,number,path){
+  const dataset=historyDataset(line)
+  if(dataset==='787')return '787:'+path
+  if(!number || line.startsWith('Togbus'))return ''
+  return dataset==='785'?number:dataset+':'+number
+}
+
+function liveDelays(data,trips,schedule){
+  const result={...data.delays}
+  for(const [date,patterns] of Object.entries(data.nt||{})){
+    const day=civilDay(date),offset=day-civilDay(schedule.first)
+    const active=trips.filter(t=>schedule.calendars[t.service][offset]==='1')
+    for(const [trip,match] of ntPaths(active,schedule,patterns)){
+      if(!match)continue
+      for(const [stop,minute,kind,delay] of patterns[match.key]){
+        const planned=match.calls.get(stop)[kind]
+        const late=delay+minute-planned
+        if(late<=0)continue
+        const dateTime=isoDate(day+Math.floor(planned/dayMinutes))+'T'+hhmm(planned%dayMinutes)
+        const key=liveNumber(trip.line,trip.number,trip.path)+'/'+stop+'/'+dateTime+'/'+(kind?'d':'a')
+        result[key]=late
+      }
+    }
+  }
+  return result
+}
+
 // NT's service numbers changed independently of the GTFS timetable. Match a
 // whole pattern on one service day, never a nearest train at a single stop.
 function ntPaths(trips,schedule,patterns){

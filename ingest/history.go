@@ -70,6 +70,12 @@ func (days historyDays) merge(body []byte, zone *time.Location) (time.Time, erro
 	return days.mergeDataset("785", body, zone)
 }
 
+// GTFS service minutes can exceed 1440. Use civil fields so changes
+// between summer and winter time do not shift the timetable.
+func serviceMinute(local, day time.Time) int {
+	return int(time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), local.Minute(), 0, 0, time.UTC).Sub(day) / time.Minute)
+}
+
 func (days historyDays) mergeDataset(id string, body []byte, zone *time.Location) (time.Time, error) {
 	var envelope struct {
 		Response time.Time     `xml:"ServiceDelivery>ResponseTimestamp"`
@@ -79,7 +85,7 @@ func (days historyDays) mergeDataset(id string, body []byte, zone *time.Location
 		return time.Time{}, err
 	}
 	for _, trip := range envelope.Trips {
-		number := historyNumber(id, trip)
+		number := railNumber(id, trip)
 		if number == "" || trip.Reported.IsZero() || strings.HasPrefix(trip.Line, "Togbus") {
 			continue
 		}
@@ -109,10 +115,7 @@ func (days historyDays) mergeDataset(id string, body []byte, zone *time.Location
 				if aim.IsZero() || (!c.Extra && !c.updatesTime(trip, expected, actual)) {
 					return
 				}
-				local := aim.In(zone)
-				// GTFS minutes can exceed 1440. Convert civil fields before subtracting
-				// service midnight so a clock change doesn't move the timetable.
-				minute := int(time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), local.Minute(), 0, 0, time.UTC).Sub(day) / time.Minute)
+				minute := serviceMinute(aim.In(zone), day)
 				key := historyKey{id, minute, kind}
 				at := trip.Reported.UnixMilli()
 				event := train.events[key]

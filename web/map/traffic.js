@@ -6,7 +6,7 @@ function indexTraffic(){
     for(const [,service,line,number,destination,path,index] of rows){
       const calls=schedule.paths[path]
       if(calls.length<2 || trafficIndex.get(path)?.index<=index)continue
-      trafficIndex.set(path,{service,line,number,destination,path,index,
+      trafficIndex.set(path,{service,line,number,destination,path,index,liveID:liveNumber(line,number,path),
         start:calls[0][2],end:calls.at(-1)[1]})
     }
   }
@@ -36,10 +36,10 @@ function corridor({path,line}){
 const movementCache=new Map()
 function trafficTimes(trip,midnight){
   const calls=schedule.paths[trip.path]
-  if(!reportedNumbers.has(trip.number))return calls
+  if(!reportedNumbers.has(trip.liveID))return calls
   const cached=movementCache.get(trip.path)
   if(cached?.midnight===midnight)return cached.times
-  const times=movementTimes(calls,trip.number,midnight)
+  const times=movementTimes(calls,trip.liveID,midnight)
   movementCache.set(trip.path,{midnight,times})
   return times
 }
@@ -105,7 +105,7 @@ function drawTraffic(){
       const day=Math.floor((time-start)/dayMinutes)
       const midnight=day*dayMinutes
       const elapsed=time-midnight
-      if(elapsed>=end+(reportedNumbers.get(trip.number)||0) || schedule.calendars[service][day-firstDay]!=='1')continue
+      if(elapsed>=end+(reportedNumbers.get(trip.liveID)||0) || schedule.calendars[service][day-firstDay]!=='1')continue
       const times=trafficTimes(trip,midnight)
       if(elapsed>=times.at(-1)[1])continue
       const {point,index,dashed}=estimatePosition(trip,elapsed,times)
@@ -138,7 +138,7 @@ function drawTraffic(){
       el.classList.toggle('compact',compact && single)
       el.classList.toggle('group',!single)
       el.dataset.count=entries.length
-      const source=single && entries[0].adjusted?'Estimate using DSB delays':'Estimated position'
+      const source=single && entries[0].adjusted?'Estimate using reported delays':'Estimated position'
       el.title=(single?marker.options.title:entries.length+' services here')+' · '+source
       el.setAttribute('aria-label',el.title)
     }

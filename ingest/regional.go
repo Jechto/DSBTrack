@@ -14,7 +14,7 @@ var regionalDir = flag.String("regional-dir", "", "optional local preview direct
 
 // Several bus operators populate TrainNumberRef too. Keep each receiver
 // restricted to its own rail products before matching the passenger timetable.
-func historyNumber(id string, trip siriJourney) string {
+func railNumber(id string, trip siriJourney) string {
 	number := strings.TrimLeft(trip.Number, "0")
 	if number == "" {
 		return ""

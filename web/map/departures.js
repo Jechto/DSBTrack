@@ -27,7 +27,7 @@ function setTime(el,text,minutes){
   el.textContent=text
   if(minutes){
     const extra=node('em','+'+minutes)
-    extra.title='DSB reported delay in minutes'
+    extra.title='Reported delay in minutes'
     el.append(' ',extra)
   }
 }
@@ -37,7 +37,9 @@ async function refreshDelays(){
     const response=await fetch('delays.json',{cache:'no-store',signal:AbortSignal.timeout(10000)})
     if(response.ok){
       const data=await response.json()
-      if(Math.abs(Date.now()/1000-data.updated)<90 && data.delays)next=data.delays
+      if(Math.abs(Date.now()/1000-data.updated)<90 && data.delays && schedule){
+        next=liveDelays(data,[...trafficIndex.values()].filter(t=>historyDataset(t.line)==='787'),schedule)
+      }
     }
   }catch{ /* Static previews and offline maps retain the timetable. */ }
   if(JSON.stringify(next)===JSON.stringify(reports))return
@@ -173,7 +175,7 @@ function services(day){
   for(const [minute,service,line,number,destination,path,index] of schedule.boards[current.name]){
     if(runsOn(day,minute,service) && matchesService(line)){
       const at=day*dayMinutes+minute%dayMinutes
-      const late=delay(number,schedule.paths[path][index][0],at,'d')
+      const late=delay(liveNumber(line,number,path),schedule.paths[path][index][0],at,'d')
       result.push({at,line,number,destination,path,index,late})
     }
   }
@@ -350,8 +352,7 @@ async function loadBoard(){
     renderBoard()
   }
 }
-loadBoard()
-refreshDelays()
+loadBoard().then(refreshDelays)
 setInterval(refreshDelays,20000)
 
 const stopName=name=>name.replace(/\s*\((?:togbus|Metro|(?:Odense )?Letbane)\)$/i,'').replace(/ St\.$/,'')
@@ -391,7 +392,7 @@ function showLinks(path,midnight,stops,stamp){
     jump.className='link-jump'
     panel.append(jump)
     linked.push({route,calls,stops:otherStops,progress,endpoint,service,index,detail,jump,otherIndex,
-      el:summary,number:other.number,call:calls[otherIndex],outgoing:onward || otherIndex===0})
+      el:summary,liveID:liveNumber(other.line,other.number,other.path),call:calls[otherIndex],outgoing:onward || otherIndex===0})
   }
   return linked
 }
@@ -410,15 +411,15 @@ function refreshJourneyTimes(){
   const {linked,midnight}=journey
   let changed=false
   for(const trip of [journey,...linked]){
-    trip.times=movementTimes(trip.calls,trip.number,midnight)
+    trip.times=movementTimes(trip.calls,trip.liveID,midnight)
   }
-  for(const {call,outgoing,number,el,detail} of linked){
-    const late=delay(number,call[0],midnight+call[outgoing?2:1],outgoing?'d':'a')
+  for(const {call,outgoing,liveID,el,detail} of linked){
+    const late=delay(liveID,call[0],midnight+call[outgoing?2:1],outgoing?'d':'a')
     setTime(el,detail,late)
   }
-  for(const {stops,number} of [journey,...linked])stops.forEach((s,i)=>{
-    const arrival=s.arrival==null?0:delay(number,s.id,midnight+s.arrival,'a')
-    const departure=s.departure==null?0:delay(number,s.id,midnight+s.departure,'d')
+  for(const {stops,liveID} of [journey,...linked])stops.forEach((s,i)=>{
+    const arrival=s.arrival==null?0:delay(liveID,s.id,midnight+s.arrival,'a')
+    const departure=s.departure==null?0:delay(liveID,s.id,midnight+s.departure,'d')
     if(arrival===s.lateIn && departure===s.lateOut)return
     changed=true
     s.lateIn=arrival
@@ -431,7 +432,7 @@ function refreshJourneyTimes(){
     s.label=s.timeLabel+(late?' +'+late:'')+(i===0?' dep.':'')
   })
   const hasDelay=$('#journey em')!==null
-  $('#trip-date').textContent=shortDay.format(midnight*60000)+(hasDelay?' · DSB +min':' · Scheduled')
+  $('#trip-date').textContent=shortDay.format(midnight*60000)+(hasDelay?' · Delay +min':' · Scheduled')
   return changed
 }
 
@@ -442,7 +443,7 @@ function openJourney({at,path,index,line,number},badge,destination,row){
   const stops=journeyStops(calls)
   const route=journeyRoute(path,stops,line.startsWith('Togbus'))
   const linked=showLinks(path,midnight,stops,stamp)
-  journey={route,calls,stops,linked,midnight,number,openedAt:chosen,index,focus:index,center:map.getCenter(),zoom:map.getZoom(),row,scroll:board.scrollTop}
+  journey={route,calls,stops,linked,midnight,number,liveID:liveNumber(line,number,path),openedAt:chosen,index,focus:index,center:map.getCenter(),zoom:map.getZoom(),row,scroll:board.scrollTop}
   $('section').hidden=false
   $('#station-board').hidden=true
   $('#journey').hidden=false

@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"log"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 	_ "time/tzdata"
@@ -50,13 +51,27 @@ type delayReport struct {
 	reported time.Time
 	expiry   time.Time
 	minutes  int64
+	nt       *ntCall
+}
+
+// NT renumbers trains. The browser needs the whole call pattern, including
+// on-time stops, to identify a unique GTFS path and rebase the delay.
+type ntCall struct {
+	day, train              string
+	stop, minute, departure int
+}
+
+type liveSnapshot struct {
+	Updated int64                          `json:"updated"`
+	Delays  map[string]int64               `json:"delays"`
+	NT      map[string]map[string][][4]int `json:"nt,omitempty"`
 }
 
 type delayIndex map[string]delayReport
 
 // Deliveries are partial. Merge each event independently, including on-time
 // corrections, and ignore older deliveries when Kafka replays a duplicate.
-func (index delayIndex) merge(body []byte, zone *time.Location) (int64, error) {
+func (index delayIndex) merge(dataset string, body []byte, zone *time.Location) (int64, error) {
 	var latest int64
 	var envelope struct {
 		Trips []siriJourney `xml:"ServiceDelivery>EstimatedTimetableDelivery>EstimatedJourneyVersionFrame>EstimatedVehicleJourney"`
@@ -65,19 +80,32 @@ func (index delayIndex) merge(body []byte, zone *time.Location) (int64, error) {
 		return 0, err
 	}
 	for _, trip := range envelope.Trips {
-		number := strings.TrimLeft(trip.Number, "0")
-		if trip.Operator != "DSB" || number == "" || trip.Reported.IsZero() {
+		number := railNumber(dataset, trip)
+		if number == "" || trip.Reported.IsZero() || strings.HasPrefix(trip.Line, "Togbus") {
 			continue
 		}
+		prefix := number
+		var day time.Time
+		if dataset == "787" {
+			var err error
+			day, err = time.Parse(time.DateOnly, trip.ServiceDay)
+			if err != nil {
+				continue
+			}
+			prefix = dataset + ":" + trip.ServiceDay + ":" + number
+		} else if dataset != "785" {
+			prefix = dataset + ":" + number
+		}
 		for i, call := range append(trip.Estimated, trip.Recorded...) {
-			if call.Stop == "" {
+			stop, err := strconv.Atoi(call.Stop)
+			if err != nil || stop <= 0 {
 				continue
 			}
 			save := func(kind string, aimed, expected, actual time.Time) {
 				if aimed.IsZero() || !call.updatesTime(trip, expected, actual) {
 					return
 				}
-				key := number + "/" + strings.TrimLeft(call.Stop, "0") + "/" + aimed.In(zone).Format("2006-01-02T15:04") + "/" + kind
+				key := prefix + "/" + strconv.Itoa(stop) + "/" + aimed.In(zone).Format("2006-01-02T15:04") + "/" + kind
 				previous := index[key]
 				if previous.reported.After(trip.Reported) {
 					return
@@ -89,17 +117,23 @@ func (index delayIndex) merge(body []byte, zone *time.Location) (int64, error) {
 				if !actual.IsZero() {
 					expected = actual
 				}
-				var minutes int64
-				if !trip.Cancelled && !call.Cancelled && !expected.IsZero() &&
+				report := delayReport{reported: trip.Reported, expiry: expiry}
+				if !trip.Cancelled && !call.Cancelled && !call.Extra && !expected.IsZero() &&
 					(!actual.IsZero() || (!trip.Inaccurate && !call.Inaccurate)) {
-					minutes = expected.Unix()/60 - aimed.Unix()/60
+					report.minutes = expected.Unix()/60 - aimed.Unix()/60
+					if dataset == "787" {
+						report.nt = &ntCall{day: trip.ServiceDay, train: number, stop: stop, minute: serviceMinute(aimed.In(zone), day)}
+						if kind == "d" {
+							report.nt.departure = 1
+						}
+					}
 					// Compare the minute offsets shown on the map. Missing or
 					// cancelled calls, expiry and repeated reports are not revisions.
-					if minutes > max(previous.minutes, 0) {
+					if report.minutes > max(previous.minutes, 0) {
 						latest = max(latest, trip.Reported.UnixMilli())
 					}
 				}
-				index[key] = delayReport{trip.Reported, expiry, minutes}
+				index[key] = report
 			}
 			save("a", call.Arrival, call.ExpectedIn, call.ActualIn)
 			save("d", call.Departure, call.ExpectedOut, call.ActualOut)
@@ -108,13 +142,19 @@ func (index delayIndex) merge(body []byte, zone *time.Location) (int64, error) {
 	return latest, nil
 }
 
-func (index delayIndex) snapshot(now time.Time) map[string]int64 {
-	out := make(map[string]int64)
+func (index delayIndex) snapshot(now time.Time) liveSnapshot {
+	out := liveSnapshot{Updated: now.Unix(), Delays: make(map[string]int64), NT: make(map[string]map[string][][4]int)}
 	for key, report := range index {
 		if !now.Before(report.expiry) {
 			delete(index, key)
+		} else if call := report.nt; call != nil {
+			if out.NT[call.day] == nil {
+				out.NT[call.day] = make(map[string][][4]int)
+			}
+			trains := out.NT[call.day]
+			trains[call.train] = append(trains[call.train], [4]int{call.stop, call.minute, call.departure, int(report.minutes)})
 		} else if report.minutes > 0 {
-			out[key] = report.minutes
+			out.Delays[key] = report.minutes
 		}
 	}
 	return out
@@ -147,10 +187,7 @@ func runDelays(ctx context.Context) error {
 			return batch.Errors()[0].Err
 		}
 		batch.EachRecord(func(r *kgo.Record) {
-			if recordDataset(r) != "785" {
-				return
-			}
-			if changed, err := index.merge(r.Value, zone); err != nil {
+			if changed, err := index.merge(recordDataset(r), r.Value, zone); err != nil {
 				log.Printf("Skipped invalid SIRI at offset %d", r.Offset)
 			} else if changed > changes.latest.Load() {
 				changes.latest.Store(changed)
@@ -160,10 +197,7 @@ func runDelays(ctx context.Context) error {
 		if now.Before(next) {
 			continue
 		}
-		body, err := json.Marshal(struct {
-			Updated int64            `json:"updated"`
-			Delays  map[string]int64 `json:"delays"`
-		}{now.Unix(), index.snapshot(now)})
+		body, err := json.Marshal(index.snapshot(now))
 		if err != nil {
 			return err
 		}

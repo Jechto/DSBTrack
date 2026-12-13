@@ -7,8 +7,10 @@ const assert=require('node:assert/strict')
 const {gunzipSync}=require('node:zlib')
 const map=path.join(__dirname,'../web/map')
 const read=file=>fs.readFileSync(path.join(map,file),'utf8')
-const {historyDataset,historyReports,historyPair}=vm.runInNewContext(read('history-feed.js')+
-  ';({historyDataset,historyReports,historyPair})')
+const departures=read('departures.js')
+const {historyDataset,historyReports,historyPair,liveNumber,liveDelays}=vm.runInNewContext(
+  departures.slice(0,departures.indexOf('const clockDate'))+read('history-feed.js')+
+  ';({historyDataset,historyReports,historyPair,liveNumber,liveDelays})')
 
 // Two feeds with the same train ID must not share time reports.
 const dsb={number:'101',line:'RE'},ra={number:'101',line:'030'}
@@ -26,6 +28,18 @@ assert.equal(isolated.get(ra).offsets.get('1/10/5'),0)
 const fake={locations:[['A',0,0,'1'],['B',0,0,'2'],['C',0,0,'3']],
   paths:[[[0,10,10],[1,20,21],[2,30,30]]]}
 const nt={line:'75',path:0,number:'2129'}
+assert.equal(liveNumber('RE','101',0),'101')
+assert.equal(liveNumber('Bx','101',0),'801:101')
+assert.equal(liveNumber('030','101',0),'789:101')
+assert.equal(liveNumber('802','101',0),'800:101')
+const localNT={...fake,first:'2026-12-12',calendars:['1','0']}
+const liveNT={delays:{},nt:{'2026-12-12':{'75:2137':[[1,10,1,0],[2,19,0,3],[3,32,0,-1]]}}}
+const activeNT={...nt,service:0}
+const mapped=liveDelays(liveNT,[activeNT,{...nt,service:1}],localNT)
+assert.equal(mapped['787:0/2/2026-12-12T00:20/a'],2)
+assert.equal(mapped['787:0/3/2026-12-12T00:30/a'],1)
+assert.equal(Object.keys(mapped).length,2)
+assert.equal(Object.keys(liveDelays(liveNT,[activeNT,{...activeNT}],localNT)).length,0)
 const pattern=[[1,10,1],[2,19,0],[3,32,0]]
 function match(patterns,extra=[]){
   const feeds={'787':{patterns:{today:patterns},days:{today:{'75:2137':[[1,10,5,5],[2,19,4,3]]}}}}
@@ -59,7 +73,6 @@ if(!file)process.exit(0)
 const schedule=JSON.parse(gunzipSync(fs.readFileSync(path.join(map,'departures.json.gz'))))
 const history=JSON.parse(fs.readFileSync(file,'utf8'))
 const feeds={'785':history,...history.regional}
-const departures=read('departures.js')
 const traffic=read('traffic.js')
 const historyCode=read('history.js')
 const {trafficIndex,filterClass,civilDay,civilMinute,isoDate}=vm.runInNewContext(
@@ -67,7 +80,7 @@ const {trafficIndex,filterClass,civilDay,civilMinute,isoDate}=vm.runInNewContext
   departures.slice(departures.indexOf('function serviceClass'),departures.indexOf('function matchesService'))+
   traffic.slice(0,traffic.indexOf('function trafficTime'))+
   '\nindexTraffic()\n'+historyCode.slice(historyCode.indexOf('const civilMinute='),historyCode.indexOf('const historyStamp='))+
-  ';({trafficIndex,filterClass,civilDay,civilMinute,isoDate})',{schedule})
+  ';({trafficIndex,filterClass,civilDay,civilMinute,isoDate})',{schedule,liveNumber})
 const start=civilDay(from),end=civilDay(to)
 assert(start<=end && from>=schedule.first && to<=schedule.last,'Choose a valid GTFS date range')
 const counts={}

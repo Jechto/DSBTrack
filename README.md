@@ -12,7 +12,7 @@ the reported date range before committing the new snapshot. Refresh before
 the last date to keep Now available. The map uses Copenhagen time and scheduled
 departures, including trips running past midnight. The train layer estimates positions every five seconds in Now
 mode and follows the selected minute when browsing. Markers and route progress
-interpolate from each departure to the next arrival, applying DSB delays
+interpolate from each departure to the next arrival, applying reported delays
 independently to each event and holding during station calls. Unmatched events
 use the timetable. If an arrival would precede the previous departure, the
 position estimate uses the scheduled running time for that leg. These are
@@ -21,16 +21,20 @@ without matching rails. Select a numbered group to choose a service.
 Likely train joins and splits are inferred from the timetable.
 
 The `delays` service independently reads the last six hours of `dsb.raw` on
-startup and follows new DSB SIRI messages. It publishes only positive minute
-offsets to a shared volume that nginx serves read-only at `/map/delays.json`.
-The browser refreshes every 20 seconds. Each match requires a train number,
+startup and follows SIRI datasets 785, 787, 789, 800 and 801. The worker
+uses the history rail filters and publishes `/map/delays.json`. Positive
+offsets keep the legacy DSB key or a dataset prefix for other operators.
+NT uses a separate service-day call pattern including on-time and early
+reports so the browser can match a unique timetable path and rebase times.
+Only positive delays appear on the map.
+The browser refreshes every 20 seconds. Each match requires a train identifier,
 stop ID, local scheduled date and minute, and arrival or departure event.
-DSB estimates expire after 20 minutes and recorded calls after six hours.
+Estimates expire after 20 minutes and recorded calls after six hours.
 An unmarked time is the published schedule and does not guarantee punctuality.
 The time slider does not replay historical updates. A static preview works
 without the delay service.
 
-The desktop odometer tracks the latest DSB report of a new or increased
+The desktop odometer tracks the latest rail report of a new or increased
 arrival or departure delay in whole minutes. The first snapshot uses the
 report age. Subsequent updates reset the timer when the browser receives
 them. Improvements do not reset it.
@@ -41,7 +45,7 @@ internal activity network. Grafana continues to track every completed message.
 
 ### Delay map
 
-Select **Delay** in the map controls to compare ICL, IC or RE/RA sections
+Select **Delay** in the map controls to compare ICL, IC, RE/RA or S-tog sections
 in each direction. The default window is the last 24 hours. Presets cover
 7 or 30 rolling days, and custom dates include both selected Copenhagen
 calendar dates within the past 30 days and today. The displayed window
