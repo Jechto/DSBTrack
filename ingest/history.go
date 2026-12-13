@@ -13,13 +13,18 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
+// DSB can round a recorded call into the next minute. Compare full instants
+// before reducing offsets to timetable minutes.
+const recordedCallTolerance = 60 * time.Second
+
 // One current observation per scheduled event, including zero and early
 // offsets. Keep invalid revisions as tombstones against out-of-order replay.
 type historyKey struct{ stop, minute, departure int }
 type observation struct {
-	at     int64
-	offset int
-	usable bool
+	at      int64
+	offset  int
+	usable  bool
+	flagged bool
 }
 type historyTrip struct {
 	cancelled bool
@@ -83,8 +88,9 @@ func (days historyDays) merge(body []byte, zone *time.Location) (time.Time, erro
 				if !actual.IsZero() {
 					expected = actual
 				}
-				valid := !expected.IsZero() && expected.Unix()/60 <= trip.Reported.Unix()/60 && !c.Cancelled && !c.Extra && !c.Inaccurate && !trip.Inaccurate
-				train.events[key] = observation{at, int(expected.Unix()/60 - aim.Unix()/60), valid}
+				flagged := c.Cancelled || c.Extra || c.Inaccurate || trip.Inaccurate
+				valid := !expected.IsZero() && !expected.After(trip.Reported.Add(recordedCallTolerance)) && !flagged
+				train.events[key] = observation{at, int(expected.Unix()/60 - aim.Unix()/60), valid, flagged}
 			}
 			save(0, c.Arrival, c.ExpectedIn, c.ActualIn)
 			save(1, c.Departure, c.ExpectedOut, c.ActualOut)
@@ -103,11 +109,16 @@ func (days historyDays) snapshot(cutoff string, first, last int64) historySnapsh
 		rows := make(map[string][][4]int)
 		for number, t := range trains {
 			if t.cancelled {
+				// An explicit empty list distinguishes cancellation from no reports.
+				rows[number] = [][4]int{}
 				continue
 			}
 			for k, v := range t.events {
 				if v.usable {
 					rows[number] = append(rows[number], [4]int{k.stop, k.minute, k.departure, v.offset})
+				} else if v.flagged {
+					// Kinds 2 and 3 block fallback for a rejected departure or arrival.
+					rows[number] = append(rows[number], [4]int{k.stop, k.minute, 3 - k.departure, 0})
 				}
 			}
 		}

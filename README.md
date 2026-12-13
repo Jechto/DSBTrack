@@ -48,18 +48,27 @@ calendar dates within the past 30 days and today. The displayed window
 is clipped to the available feed. Select a line or arrow for coverage,
 mean, median, sample standard deviation and the reverse direction.
 
+See the [delay history investigation](DELAY-HISTORY.md) for missing reports,
+the Pendleren comparison, production checks and suggested replay tests.
+
 The history worker independently replays up to 33 days of dsb.raw and
 publishes recorded stop offsets at /map/history.json once per minute
 when data changes. It uses actual times when available, otherwise DSB
-expected times in recorded calls reported at or after the event minute.
+expected times in recorded calls. The history worker accepts timestamps
+up to 60 seconds after RecordedAtTime, inclusive, before rounding to minutes.
+This tolerance does not admit EstimatedCalls or change live tracking.
 Both delay workers treat omitted times as unchanged for that event.
 An omission never renews a live estimate. Explicit corrections, cancellations
 and accuracy flags still apply. The map joins offsets by service date,
 number, station, event and scheduled minute. Each scheduled leg must fit
 inside the window. Its net time is arrival delay minus departure delay,
-excluding station dwell. Missing pairs, cancellations, inaccurate reports
-and nonpositive durations are excluded. Results describe the observed
-subset and are estimates. Green means a mean below −0.5 min, red above
+excluding station dwell. By default each missing time uses the timetable,
+so two missing reports contribute zero. This can dilute delays or create
+apparent losses or recoveries. The section popup counts assumptions.
+Uncheck the option in the legend to require both reports. Flagged
+departures and arrivals (event kinds 2 and 3), cancelled journeys
+(explicit empty event list) and nonpositive
+durations are excluded. Green means a mean below −0.5 min, red above
 +0.5 min, light gray within that interval and dashed gray no observations.
 
 ## Local Kafka mirror

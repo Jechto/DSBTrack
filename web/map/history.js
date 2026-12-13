@@ -3,6 +3,7 @@
 const historyStations=new Set(), historyShapes=new Map()
 const rangeControl=$('#history-range'),fromDate=$('#history-from'),toDate=$('#history-to')
 const historySummary=$('#history-summary')
+const assumeTimes=$('#history-assume')
 const historyPopup=L.popup({className:'history-popup',offset:[0,-10],maxWidth:270})
 historyPopup.on('remove',()=>{
   historyFocus=null
@@ -62,7 +63,7 @@ function rebuildHistory(){
   // Use the map's service classes, including regional routes with numeric
   // line codes. A train number is only required to match a delay report.
   const trips=Array.from(trafficIndex.values()).filter(t=>filterClass(t.line)===historyLine)
-  let count=0
+  let count=0,assumed=0
   for(let day=Math.floor(lo/dayMinutes)-1;day<=Math.floor(hi/dayMinutes);day++){
     const events=historyData?.days[isoDate(day)]
     const offsets=new Map()
@@ -86,7 +87,7 @@ function rebuildHistory(){
         if(!leg){
           const shape=historyShape(trip,i)
           const from=schedule.stationNames[a]||stopName(src[0]),to=schedule.stationNames[b]||stopName(dst[0])
-          leg={...shape,key,from,to,planned:0,scheduled:0,values:[],sum:0,avg:null}
+          leg={...shape,key,from,to,planned:0,scheduled:0,depOnly:0,arrOnly:0,both:0,values:[],sum:0,avg:null}
           legs.set(key,leg)
           historyStations.add(from)
           historyStations.add(to)
@@ -96,12 +97,23 @@ function rebuildHistory(){
         leg.planned++
         // Minute-resolution stop times sometimes give a zero-length run.
         // Keep its geometry without inferring a running-time difference.
-        if(!number || arr===dep)continue
-        const x=offsets.get(number+'/'+src[3]+'/'+dep+'/1')
-        const y=offsets.get(number+'/'+dst[3]+'/'+arr+'/0')
-        if(x==null || y==null || arr+y<=dep+x)continue
-        leg.sum+=y-x
-        leg.values.push(y-x)
+        // An empty event list explicitly marks a cancelled train.
+        if(arr===dep || events?.[number]?.length===0)continue
+        const departure=number+'/'+src[3]+'/'+dep
+        const arrival=number+'/'+dst[3]+'/'+arr
+        if(offsets.has(departure+'/2') || offsets.has(arrival+'/3'))continue
+        const x=offsets.get(departure+'/1'),y=offsets.get(arrival+'/0')
+        const delta=(y??0)-(x??0)
+        if(arr-dep+delta<=0)continue
+        if(x==null || y==null){
+          if(!assumeTimes.checked)continue
+          assumed++
+          if(x==null && y==null)leg.both++
+          else if(x==null)leg.depOnly++
+          else leg.arrOnly++
+        }
+        leg.sum+=delta
+        leg.values.push(delta)
         leg.avg=leg.sum/leg.values.length
         count++
       }
@@ -110,7 +122,9 @@ function rebuildHistory(){
   historyLegs=[...legs.values()].sort((a,b)=>a.values.length-b.values.length)
   const missing=historyLegs.filter(l=>l.avg==null).length
   if(historyData)historySummary.textContent=historyLegs.length
-    ?count.toLocaleString('en-GB')+' observations · '+missing+'/'+historyLegs.length+' without data'
+    ?count.toLocaleString('en-GB')+' runs · '+(assumeTimes.checked
+      ?assumed.toLocaleString('en-GB')+' using planned times'
+      :missing+'/'+historyLegs.length+' sections without data')
     :'No scheduled sections in this range.'
   $('#history-span').textContent=feedStart<=feedEnd
     ?historyStamp(feedStart)+' – '+historyStamp(feedEnd)+' · Copenhagen'
@@ -151,8 +165,14 @@ function historyDetails(leg){
     stat('Standard deviation',sd==null?'Need 2 runs':sd.toFixed(2)+' min')
   }else historyDetail.append(node('div','No usable time reports'))
   historyDetail.append(node('div',leg.planned
-    ?n+' of '+leg.planned+' scheduled runs in feed window'
+    ?n+' of '+leg.planned+' scheduled runs included'
     :'No data · '+leg.scheduled+' scheduled runs outside feed window'))
+  if(leg.depOnly || leg.arrOnly || leg.both){
+    historyDetail.append(node('div','Assumed on time'))
+    if(leg.depOnly)stat('Departure only',leg.depOnly)
+    if(leg.arrOnly)stat('Arrival only',leg.arrOnly)
+    if(leg.both)stat('Both stops',leg.both)
+  }
   const reverse=historyLegs.find(l=>l.from===leg.to && l.to===leg.from)
   if(reverse){
     const swap=node('button','⇄ Reverse direction · '+(reverse.avg==null?'No data':signed(reverse.avg)+' min'))
@@ -199,7 +219,7 @@ function drawHistory(){
     const w=empty?Math.max(3,weight-1):weight
     const dashArray=empty?'7 6':leg.direct?'5 5':null
     L.polyline(line,{weight:w+(selected?5:2),color:selected?'#112e40':'white',dashArray,lineCap:'butt',interactive:false,opacity:.95}).addTo(overlay)
-    const title=leg.from+' → '+leg.to+' · '+(empty?'No data':signed(leg.avg)+' min · '+leg.values.length+' runs')
+    const title=leg.from+' → '+leg.to+' · '+(empty?'No data':leg.both===leg.values.length?'0.0 min · Timetable only':signed(leg.avg)+' min · '+leg.values.length+' runs')
     L.polyline(line,{color:historyColor(leg.avg),opacity:1,weight:w,dashArray,lineCap:dashArray?'butt':'round',bubblingMouseEvents:false})
       .bindTooltip(node('span',title),{sticky:true}).on('click',e=>showHistoryLeg(leg,e.latlng)).addTo(overlay)
   }
@@ -242,6 +262,7 @@ function drawHistory(){
   for(const {leg,line,screen} of lines.reverse()){
     if(line.length<2)continue
     const empty=leg.avg==null
+    const plannedOnly=!empty && leg.both===leg.values.length
     if(empty && leg.key!==historyFocus && screen[0].distanceTo(screen.at(-1))<62)continue
     // Alternate label positions so the opposite direction has room too.
     let label
@@ -252,7 +273,7 @@ function drawHistory(){
       const dir=p.subtract(q)
       const len=Math.hypot(dir.x,dir.y)
       if(!len)continue
-      const w=empty?43:29
+      const w=empty || plannedOnly?43:29
       const offset=(Math.abs(dir.y)*w+Math.abs(dir.x)*12)/len+8
       const pos=p.add(L.point(-dir.y,dir.x).multiplyBy(offset/len))
       if(!reserve(pos,w,12))continue
@@ -261,14 +282,14 @@ function drawHistory(){
     }
     if(!label)continue
     const {dir,pos}=label
-    const tag=node('span',empty?'No data':signed(leg.avg))
+    const tag=node('span',empty?'No data':plannedOnly?'0.0 plan':signed(leg.avg))
     const arrow=node('b','➜')
     arrow.style.transform='rotate('+Math.atan2(dir.y,dir.x)+'rad)'
     tag.prepend(arrow)
     tag.style.color=deltaTextColor(leg.avg)
     tag.title=leg.from+' → '+leg.to
     const at=map.containerPointToLatLng(pos)
-    badge(at,tag,'history-value',[empty?40:26,11],()=>showHistoryLeg(leg,at))
+    badge(at,tag,'history-value',[empty || plannedOnly?40:26,11],()=>showHistoryLeg(leg,at))
   }
 }
 
@@ -318,4 +339,5 @@ rangeControl.onchange=()=>{
   rebuildHistory()
 }
 fromDate.onchange=toDate.onchange=rebuildHistory
+assumeTimes.onchange=rebuildHistory
 setInterval(()=>{if(historyMode && !document.hidden)loadHistory()},60000)
