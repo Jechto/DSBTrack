@@ -1,0 +1,146 @@
+// Run with node ops/check-planner.cjs from the repository root.
+const assert=require('node:assert/strict')
+const fs=require('node:fs')
+const vm=require('node:vm')
+const {gunzipSync}=require('node:zlib')
+for(const file of ['history-feed','planner','chances']){
+  vm.runInThisContext(fs.readFileSync('web/map/'+file+'.js','utf8'),{filename:file})
+}
+
+// Transfer between two stations 111 metres apart across midnight.
+const s={
+  first:'2026-12-01',calendars:{first:'10',second:'01'},metro:[],
+  stationNames:['A','B','C','D'],
+  locations:[['A',10,55,'1'],['B',11,55,'2'],['C',11,55.001,'3'],['D',12,55,'4']],
+  boards:{
+    A:[[1420,'first','IC','10','B',0,0]],
+    C:[[3,'second','C','11','D',1,0],[13,'second','C','12','D',2,0]]
+  },
+  paths:[[[0,1420,1420],[1,1438,1438]],[[2,3,3],[3,20,20]],[[2,13,13],[3,30,30]]]
+}
+const net=network(s)
+const table=timetable(net,s.first,1400)
+const plans=routes(net,table,'A','D').map(p=>connections(net,table,p))
+assert.equal(plans.length,1)
+assert.equal(plans[0][0].change.minutes,5)
+assert.equal(plans[0][1].rides[0].dep,1443)
+const updates={'801:11/4/2026-12-02T00:20/a':6,'801:11/4/2026-12-02T00:20/d':9}
+const fresh=plannerReports(net,{updated:Date.now()/1000,delays:updates})
+assert.deepEqual(arrivalReference(s,plans[0],s.first,fresh),{time:1466,delay:6,walk:0,source:'DSB S-tog'})
+const stale=plannerReports(net,{updated:Date.now()/1000-120,delays:updates})
+assert.deepEqual(arrivalReference(s,plans[0],s.first,stale),{time:1460,delay:0,walk:0,source:'Rejseplanen'})
+const withWalk=[{...plans[0][1],change:{minutes:5}}]
+assert.equal(arrivalReference(s,withWalk,s.first,fresh).time,1471)
+assert.equal(arrivalReference(s,plans[0],'2026-12-02',fresh).time,1460)
+assert.equal(routes(net,timetable(net,'2026-12-02',0),'A','D').length,0)
+const calculate=history=>distribution(s,sectionStats(net,history),plans[0])
+const days={'2026-12-01':{'10':[[1,1420,1,0],[2,1438,0,6]]}}
+const fallback=calculate({days})
+assert.equal(fallback.graph[1].edges[0].chance,0)
+assert.equal(fallback.graph[1].edges[1].chance,1)
+assert.equal(fallback.times[0].time,1470)
+assert.equal(fallback.onTime,0)
+assert.equal(calculate(null).graph[0].edges[0].steps[1].n,0)
+const regional={'801':{days:{'2026-12-02':{'11':[[3,3,1,7],[4,20,4,4]]}}}}
+const delayed=calculate({days,regional})
+assert.equal(delayed.times.length,1)
+assert.equal(delayed.times[0].time,1464)
+const missed=calculate({days:{'2026-12-01':{'10':[[1,1420,1,0],[2,1438,0,20]]}}})
+assert.equal(missed.graph[1].lost,1)
+assert.equal(missed.times.length,0)
+
+// An 18-minute delay plus the walk leaves only the tenth train catchable.
+const frequent={...s,boards:{A:s.boards.A,C:[]},paths:[s.paths[0]]}
+for(let k=0;k<11;k++){
+  const dep=3+2*k
+  frequent.boards.C.push([dep,'second','C',String(11+k),'D',k+1,0])
+  frequent.paths.push([[2,dep,dep],[3,dep+17,dep+17]])
+}
+const fn=network(frequent),ft=timetable(fn,s.first,1400)
+const many=connections(fn,ft,routes(fn,ft,'A','D')[0])
+const recovered=distribution(frequent,new Map([['IC/1/2',{start:emptyStat(),track:{mean:18,variance:0,n:1}}]]),many)
+assert.equal(recovered.graph[1].edges.length,10)
+assert.equal(recovered.times.find(t=>t.total>=.95).time,1478)
+
+// Separate days supply the first section, the dwell, and the second section.
+// No historical run covers both endpoints of the journey.
+const direct={...s,calendars:{first:'1111111111'},boards:{A:s.boards.A},
+  paths:[[[0,1420,1420],[1,1438,1438],[3,1470,1470]]]}
+const network2=network(direct)
+const reports={}
+function report(day,rows){reports['2026-12-0'+day]={'10':rows}}
+;[-5,5,15].forEach((value,i)=>report(i+1,[[1,1420,1,0],[2,1438,0,value]]))
+;[0,2,4].forEach((value,i)=>report(i+4,[[2,1438,0,0],[2,1438,1,value]]))
+;[-4,-1,2].forEach((value,i)=>report(i+7,[[2,1438,1,0],[4,1470,0,value]]))
+reports['2026-12-10']={'10':[]}
+const stats=sectionStats(network2,{days:reports})
+const route=routes(network2,timetable(network2,direct.first,1400),'A','D')[0]
+const result=distribution(direct,stats,[{rides:[route]}])
+const steps=result.graph[0].edges[0].steps
+const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,a+' != '+b)
+// The fastest observed run bounds the lower tail of the fitted normal.
+assert.ok(steps[1].mean>5 && steps[1].mean<6)
+assert.deepEqual(steps.map(t=>t.sd),[0,10,2,3])
+near(steps[1].onTime,.30853754)
+// Holding early trains changes the distribution carried into the next run.
+assert.ok(steps[2].mean>7)
+assert.ok(steps[3].mean>steps[2].mean-1)
+assert.ok(steps[3].spread<Math.sqrt(100+4+9))
+near(result.onTime,steps[3].onTime)
+near(result.times.at(-1).total,1)
+const branch=distribution(s,stats,plans[0])
+near(branch.graph[1].edges[0].chance,.30853754)
+near(branch.graph[1].edges[1].chance,.38292492)
+near(branch.graph[1].lost,.30853754)
+near(branch.onTime,.30853754)
+near(branch.times.at(-1).total+branch.graph[1].lost,1)
+
+// Half the Gaussian is early. That entire half leaves on schedule.
+const uncertain={mean:0,variance:4,n:10}
+const departures=advance(new Map([[0,1]]),uncertain,'start')
+near(departures.get(0),.5)
+assert.ok([...departures.keys()].every(d=>d>=0))
+near([...departures.values()].reduce((a,b)=>a+b),1)
+const early={mean:-4,variance:0,n:1,fastest:14,earliest:-4}
+const zero=emptyStat()
+const initial=new Map([[0,1]])
+const arrivals=advance(initial,early,'track',18)
+assert.equal(advance(initial,{...early,mean:-100,earliest:-100},'track',18).get(-4),1)
+assert.equal(advance(new Map([[1,1]]),early,'track',18).get(0),1)
+assert.equal(advance(initial,{...early,earliest:0},'track',18).get(0),1)
+assert.equal(arrivals.get(-4),1)
+assert.equal(advance(arrivals,zero,'wait',2).get(0),1)
+assert.equal(advance(new Map([[5,1]]),early,'wait',2).get(3),1)
+const held=new Map([
+  ['IC/1/2',{start:early,track:early}],
+  ['IC/2/4',{wait:zero,track:zero}]
+])
+const through=distribution(direct,held,[{rides:[route]}])
+assert.deepEqual(through.graph[0].edges[0].steps.map(step=>step.mean),[0,-4,0,0])
+assert.equal(through.times[0].time,1470)
+// A passenger ready at the scheduled minute catches every departure.
+const transfer=distribution(s,new Map([['S/3/4',{start:uncertain,track:zero}]]),plans[0])
+near(transfer.graph[1].edges[0].chance,1)
+near(transfer.onTime,.5)
+assert.equal(transfer.times[0].time,1460)
+near(transfer.times.at(-1).total,1)
+// The transfer chart is anchored to the arrival before the five-minute walk.
+assert.equal(transfer.graph[1].transfer[0].time,1438)
+for(const stage of [branch.graph[1],fallback.graph[1],transfer.graph[1],missed.graph[1]]){
+  for(const bin of stage.transfer)near(bin.parts.reduce((sum,p)=>sum+p,0),bin.p)
+  const totals=[...stage.edges.map(e=>e.chance),stage.lost]
+  totals.forEach((value,i)=>near(stage.transfer.reduce((sum,t)=>sum+(t.parts[i]||0),0),value))
+}
+const split=distribution(s,new Map([
+  ['IC/1/2',{start:zero,track:{...zero,mean:1}}],
+  ['S/3/4',{start:uncertain,track:zero}]
+]),plans[0]).graph[1].transfer[0]
+assert.equal(split.time,1439)
+near(split.parts[0],normal(-.5))
+near(split.parts[1],normal(.5))
+const snapshot=JSON.parse(gunzipSync(fs.readFileSync('web/map/departures.json.gz')))
+const rail=network(snapshot)
+const trips=routes(rail,timetable(rail,snapshot.first,480),'Odense','Klampenborg')
+assert.ok(trips.length)
+assert.ok(trips.some(t=>t.next))
+console.log('Planner checks passed')

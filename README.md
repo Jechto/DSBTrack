@@ -43,6 +43,30 @@ values, cancellations and stale forecasts expiring do not reset it. The delays
 worker streams the report and server timestamps at `/map/activity` over the
 internal activity network. Grafana continues to track every completed message.
 
+### Trip planner
+
+**Plan trip** opens `/map/plan.html` in a new tab. Search by station and
+Copenhagen departure time. The planner searches 12 hours ahead with up to
+three changes. It allows three minutes to change trains plus one minute per
+70 metres for walks between stations up to 750 metres apart. Straight-line
+distances do not account for barriers or accessible paths.
+
+The graph assumes boarding the first train. It fits normal distributions to
+boarding delays and changes in delay during each run and intermediate wait,
+using the map's paired reports grouped by service class and directed stop
+pair. The planner propagates independent delay changes in quarter-minute
+intervals. Early arrivals are allowed. At each departure, probability before
+the later of scheduled departure and actual arrival moves to that instant.
+Each train's breakdown shows cumulative SD and on-time probability. The
+journey distribution mixes branches before rounding to minutes, carrying the connecting
+train's departure delay into its arrival. Missed connections pass to
+later departures within three hours between the same stops. Each run takes
+at least the shortest observed duration. Early arrivals are limited to
+observations following an on-time departure from the preceding stop.
+Unresolved journeys count against the arrival percentiles. Missing estimates
+are marked and use zero minutes. This model excludes cancellations and live
+updates. Run `node ops/check-planner.cjs` to check routing and probabilities.
+
 ### Delay map
 
 Select **Delay** in the map controls to compare ICL, IC, RE/RA or S-tog sections

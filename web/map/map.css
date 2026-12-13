@@ -5,6 +5,14 @@ header,nav,aside,section,#status,#results{position:fixed;z-index:1001;background
 header,header a,label{display:flex;align-items:center}
 header{left:20px;top:20px;height:58px;padding:0 16px;gap:18px}
 header a{gap:9px;color:inherit;font-weight:750;font-size:19px;letter-spacing:-.8px;text-decoration:none}
+#planner{font-size:14px;color:#08787b;letter-spacing:0;white-space:nowrap}
+#finder input{min-width:0}
+@media(min-width:621px){
+  header{width:418px;gap:12px}
+  #finder{min-width:0;flex:1}
+  #finder:before,header a{flex-shrink:0}
+}
+@media(max-width:410px){header a:first-child{font-size:0;gap:0}}
 #finder{border-left:1px solid #d5dddf;padding-left:17px;display:flex;align-items:center;gap:10px}
 #finder:before{content:'';width:12px;height:12px;border:2px solid #51666d;border-radius:50%}
 #finder:after{content:'';position:absolute;width:7px;height:2px;background:#51666d;transform:translate(11px,6px) rotate(45deg)}
