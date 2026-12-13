@@ -303,7 +303,7 @@ function historyDetails(leg){
   if(leg.missing)stat('Missing departure or arrival time',leg.missing)
   if(leg.excluded)stat('Cancelled or flagged',leg.excluded)
   if(leg.invalid)stat(stationWaits?'Invalid station times':'Invalid travel time',leg.invalid)
-  if(leg.outside.size)stat('Outside feed coverage · '+[...leg.outside].join(', '),leg.scheduled-leg.planned)
+  if(leg.outside.size)stat('Outside recorded period · '+[...leg.outside].join(', '),leg.scheduled-leg.planned)
   if(leg.preview)historyDetail.append(node('div',leg.preview+' included via Transitous preview'))
   if(leg.adjusted)historyDetail.append(node('div',leg.adjusted+' included via NT timetable matching'))
   if(n){
@@ -356,11 +356,36 @@ function historyLane(points,gap){
   }
   return [path[0],...lane,path.at(-1)].map(p=>map.layerPointToLatLng(p))
 }
+function showHistoryDetails(stops,stationNames){
+  if(map.getZoom()<11)return false
+  // Count distinct stations in the viewport before label collision checks.
+  // Leave room for the two travel arrows between neighbouring stations.
+  const viewport=map.getBounds(),size=map.getSize()
+  const limit=Math.max(3,Math.min(16,Math.floor(size.x*size.y/85000)))
+  const names=new Set()
+  for(const s of stops){
+    if(viewport.contains(s.center))names.add(s.from)
+  }
+  if(metricControl.value!=='wait'){
+    for(const s of stations){
+      if(stationNames.has(s.name) && viewport.contains(s.center))names.add(s.name)
+    }
+  }
+  return names.size<=limit
+}
+
 function drawHistory(){
   const z=map.getZoom(),bounds=map.getBounds().pad(.1)
   const weight=z<8?3:z<10?5:7
-  const visible=historyLegs.filter(l=>bounds.intersects(l.bounds))
-  const detailed=z>=11
+  const dataOnly=enabled('history-data-only')
+  const labelMode=$('#history-layers input:checked[type=radio]').value
+  const showLabels=labelMode!=='none'
+  const waitOnly=metricControl.value==='wait'
+  const visible=historyLegs.filter(l=>bounds.intersects(l.bounds) && (!dataOnly ||
+    (waitOnly?waits.get(l.from)?.routes.get(l.to)?.avg:l.avg)!=null))
+  const stationNames=dataOnly?new Set(visible.flatMap(l=>[l.from,l.to])):historyStations
+  const stops=[...waits.values()].filter(s=>bounds.contains(s.center)&&(!dataOnly||s.avg!=null))
+  const detailed=labelMode==='auto' && showHistoryDetails(stops,stationNames)
   const waitTitle=(name,direction,avg)=>name+' · '+direction+' · Mean station wait vs schedule · '+
     (avg==null?'No data':signed(avg)+' min')
   function drawWaits(labels,onRail=()=>false){
@@ -369,7 +394,6 @@ function drawHistory(){
       const {x,y,width,height}=el.getBoundingClientRect()
       labels.push({x:x+width/2,y:y+height/2,w:width/2,h:height/2})
     }
-    const stops=[...waits.values()].filter(s=>bounds.contains(s.center))
     stops.sort((a,b)=>Number(b.from===historyFocus)-Number(a.from===historyFocus)||b.scheduled-a.scheduled)
     const dots=stops.map(s=>map.latLngToContainerPoint(s.center))
     for(const station of stops){
@@ -382,10 +406,12 @@ function drawHistory(){
         weight:plain?1.5:2,fillColor:plain?'white':historyColor(avg),fillOpacity:1,
         dashArray:!plain && avg==null?'3 2':null,bubblingMouseEvents:false})
         .bindTooltip(node('span',text)).on('click',open).addTo(overlay)
+      if(!showLabels)continue
       const p=map.latLngToContainerPoint(center)
-      const cols=Math.min(2,station.directions.length)
+      const directions=station.directions.filter(d=>!dataOnly||d.avg!=null)
+      const cols=Math.min(2,directions.length)
       const w=Math.ceil(Math.max(labelMeasure.measureText(from).width+18,detailed?124:0)/2)
-      const h=detailed?18+12*Math.ceil(station.directions.length/cols):10
+      const h=detailed?18+12*Math.ceil(directions.length/cols):10
       const positions=[[0,-h-12],[0,h+12],[w+12,0],[-w-12,0]].map(d=>p.add(d))
         .filter(q=>q.x>w && q.x<size.x-w && q.y>h && q.y<size.y-h-35 &&
           !dots.some(d=>Math.abs(q.x-d.x)<w+8 && Math.abs(q.y-d.y)<h+8) &&
@@ -406,7 +432,7 @@ function drawHistory(){
       heading.title=text
       heading.append(node('small','Station Wait Δ - min'))
       tag.append(heading)
-      for(const d of station.directions){
+      for(const d of directions){
         const button=node('button',d.avg==null?'N/A':signed(d.avg))
         const arrow=node('b','➜')
         arrow.style.transform='rotate('+d.angle+'rad)'
@@ -424,7 +450,7 @@ function drawHistory(){
       badge(center,tag,'history-station history-wait',[w+p.x-pos.x,h+p.y-pos.y],open)
     }
   }
-  if(metricControl.value==='wait'){
+  if(waitOnly){
     for(const leg of visible)L.polyline(leg.points,{weight:3,color:'#637e89',opacity:.5,interactive:false}).addTo(overlay)
     return drawWaits([])
   }
@@ -478,17 +504,19 @@ function drawHistory(){
   }
   if(metricControl.value==='both')drawWaits(occupied,onRail)
   for(const s of stations){
-    if(waits.has(s.name))continue
-    if(!historyStations.has(s.name)||!bounds.contains(s.center))continue
+    if(waits.has(s.name) && (!dataOnly||waits.get(s.name).avg!=null))continue
+    if(!stationNames.has(s.name)||!bounds.contains(s.center))continue
+    L.circleMarker(s.center,{radius:3,color:'#183949',weight:1.5,fillColor:'white',fillOpacity:1,interactive:false}).addTo(overlay)
+    if(!showLabels)continue
     const pt=map.latLngToContainerPoint(s.center)
     const width=labelMeasure.measureText(s.name).width/2+9
     const pad=weight*2+9
     const candidates=[[width+pad,0],[-width-pad,0],[0,-pad-13],[0,pad+13]]
     const shift=candidates.find(([dx,dy])=>reserve(pt.add([dx,dy]),width,13))
-    L.circleMarker(s.center,{radius:3,color:'#183949',weight:1.5,fillColor:'white',fillOpacity:1,interactive:false}).addTo(overlay)
     if(!shift)continue
     badge(s.center,s.name,'history-station',[width-3-shift[0],10-shift[1]],()=>choose(s))
   }
+  if(!showLabels)return
   for(const {leg,line,screen} of lines.reverse()){
     if(line.length<2)continue
     const empty=leg.avg==null
@@ -541,7 +569,8 @@ async function loadHistory(){
 function switchHistory(on){
   historyMode=on
   document.body.classList.toggle('history-mode',on)
-  $('#history-controls').hidden=$('#history-key').hidden=!on
+  $('#history-controls').hidden=!on
+  $('#history-key').hidden=!on||!enabled('history-legend')
   $('#history-toggle').setAttribute('aria-pressed',String(on))
   map.closePopup()
   toggle(false)
@@ -558,6 +587,8 @@ function switchHistory(on){
     draw()
   }
 }
+$('#history-legend').onchange=e=>{$('#history-key').hidden=!e.target.checked}
+$('#history-data-only').onchange=()=>historyPopup.remove()
 $('#history-toggle').onclick=()=>switchHistory(!historyMode)
 $('#history-close').onclick=()=>switchHistory(false)
 for(const button of $('#history-lines').children)button.onclick=()=>{

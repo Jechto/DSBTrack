@@ -1,6 +1,10 @@
 #history-toggle{font:700 11px system-ui;gap:0;color:#087479}
 #history-toggle[aria-pressed=true],#history-lines [aria-pressed=true]{color:white;background:#087479}
-.history-mode :is(#timeline,#activity,#layers,#clear-service){display:none}
+.history-mode :is(#timeline,#activity,#live-layers,#clear-service),body:not(.history-mode) #history-layers{display:none}
+#history-layers fieldset{margin:18px 0 0;padding:0;border:0;border-top:1px solid #dbe5e7}
+#history-layers legend{font-size:13px;font-weight:700;color:#087479;padding:0 10px 0 0}
+#history-layers label{margin-top:12px}
+#history-layers input{accent-color:#087479}
 #history-controls,#history-key{position:fixed;z-index:1000;background:white;box-shadow:0 3px 15px #132f4226,0 0 0 1px #112c3810;border-radius:15px}
 #history-controls:not([hidden]){display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 #history-controls{top:20px;left:452px;right:86px;max-width:565px;padding:10px 13px;font-size:14px}

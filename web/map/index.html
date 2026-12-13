@@ -7,7 +7,7 @@
 <meta name="color-scheme" content="only light">
 <link rel="stylesheet" href="map.css?v=12">
 <link rel="stylesheet" href="board.css?v=13">
-<link rel="stylesheet" href="history.css?v=9">
+<link rel="stylesheet" href="history.css?v=10">
 <div id="map" aria-label="Danish railway map"></div>
 <header>
   <a href="/" aria-label="DSBTrack home"><svg width="30" height="30" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#ed593c"/><path d="M10 6v20m12-20v6c0 6-12 5-12 12M22 26v-5" stroke="white" fill="none" stroke-width="3" stroke-linecap="round"/></svg>DSBTrack</a>
@@ -58,6 +58,19 @@
 <button id="clear-service" title="Show all services" hidden></button>
 </nav>
 <aside hidden>
+<div id="history-layers">
+  <b>Delay map layers</b>
+  <label>Only lines with data<input type="checkbox" id="history-data-only"></label>
+  <label>Show legend<input type="checkbox" id="history-legend" checked></label>
+  <fieldset>
+    <legend>Map labels</legend>
+    <label>Automatic<input type="radio" name="history-labels" value="auto" checked></label>
+    <p>Expand when zoomed in and space allows.</p>
+    <label>Compact only<input type="radio" name="history-labels" value="compact"></label>
+    <label>No labels<input type="radio" name="history-labels" value="none"></label>
+  </fieldset>
+</div>
+<div id="live-layers">
 <b>Map layers</b>
 <fieldset id="service-filter" disabled>
   <legend>Services</legend>
@@ -86,6 +99,7 @@
 <label>Track IDs · SporNr<input type="checkbox" id="numbers"></label>
 <label>Signal IDs · SignalNr<input type="checkbox" id="signal-ids"></label>
 <p>Zoom in to level 15 for track IDs and 12 for signal IDs.</p>
+</div>
 </aside>
 <section hidden><button id="close" aria-label="Close station">×</button>
 <div id="station-board"><small>STATION</small><h1></h1>
@@ -107,6 +121,6 @@
 <div id="status" role="status">Loading railway map…</div>
 <script src="leaflet.js"></script><script src="map.js?v=13"></script>
 <script src="history-feed.js?v=5"></script><script src="route.js?v=8"></script><script src="links.js?v=5"></script><script src="traffic.js?v=6"></script><script src="departures.js?v=23"></script>
-<script src="history.js?v=19"></script>
+<script src="history.js?v=22"></script>
 <script src="activity.js?v=5"></script>
 </html>
