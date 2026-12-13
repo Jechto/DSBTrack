@@ -13,6 +13,9 @@ const {historyDataset,historyReports,historyPair}=vm.runInNewContext(read('histo
 // Two feeds with the same train ID must not share time reports.
 const dsb={number:'101',line:'RE'},ra={number:'101',line:'030'}
 const base={'785':{days:{today:{101:[[1,10,5,5]]}}}}
+const strain={number:'101',line:'Bx'}
+assert.equal(historyReports([strain],{},base,'today').size,0)
+assert.equal(historyReports([strain],{},{'801':base['785']},'today').size,1)
 assert.equal(historyReports([dsb,ra],{},base,'today').size,1)
 assert.equal(historyReports([ra],{},base,'today').has(ra),false)
 const both={...base,'789':{days:{today:{101:[[1,10,5,0]]}}}}
@@ -69,7 +72,7 @@ const start=civilDay(from),end=civilDay(to)
 assert(start<=end && from>=schedule.first && to<=schedule.last,'Choose a valid GTFS date range')
 const counts={}
 for(let day=start-1;day<=end;day++){
-  const active=[...trafficIndex.values()].filter(t=>['ICL','IC','RE'].includes(filterClass(t.line)) &&
+  const active=[...trafficIndex.values()].filter(t=>['ICL','IC','RE','S'].includes(filterClass(t.line)) &&
     schedule.calendars[t.service][day-civilDay(schedule.first)]==='1')
   const reports=historyReports(active,schedule,feeds,isoDate(day))
   const seen=new Set()

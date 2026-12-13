@@ -7,7 +7,7 @@
     "kafka"
   ],
   "schemaVersion": 39,
-  "version": 4,
+  "version": 5,
   "timezone": "browser",
   "time": {
     "from": "now-1h",
@@ -19,8 +19,8 @@
     {
       "id": 1,
       "type": "stat",
-      "title": "Ingest worker",
-      "description": "1 means Prometheus can scrape the Go worker.",
+      "title": "SIRI receivers online",
+      "description": "Number of SIRI receivers reachable by Prometheus. Five expected with all profiles enabled.",
       "datasource": {
         "type": "prometheus",
         "uid": "dsb-prometheus"
@@ -46,7 +46,7 @@
               },
               {
                 "color": "green",
-                "value": 1
+                "value": 5
               }
             ]
           }
@@ -60,7 +60,7 @@
           ]
         },
         "graphMode": "none",
-        "colorMode": "background",
+        "colorMode": "value",
         "orientation": "auto"
       },
       "targets": [
@@ -69,8 +69,8 @@
             "type": "prometheus",
             "uid": "dsb-prometheus"
           },
-          "expr": "up{job=\"ingest\"}",
-          "legendFormat": "Worker",
+          "expr": "sum(up{job=\"ingest\"})",
+          "legendFormat": "Online",
           "refId": "A",
           "range": false,
           "instant": true
@@ -142,7 +142,7 @@
       "id": 3,
       "type": "stat",
       "title": "Last completed message",
-      "description": "Time since the worker last wrote a record to Kafka and completed it in Azure.",
+      "description": "Time since the most recent Azure completion across all SIRI feeds.",
       "datasource": {
         "type": "prometheus",
         "uid": "dsb-prometheus"
@@ -178,8 +178,8 @@
             "type": "prometheus",
             "uid": "dsb-prometheus"
           },
-          "expr": "clamp_min(time() - dsb_ingest_last_completion_timestamp_seconds, 0)",
-          "legendFormat": "Age",
+          "expr": "clamp_min(time() - max(dsb_ingest_last_completion_timestamp_seconds), 0)",
+          "legendFormat": "Most recent",
           "refId": "A",
           "range": false,
           "instant": true
@@ -235,10 +235,10 @@
       ]
     },
     {
-      "id": 5,
-      "type": "timeseries",
-      "title": "Message throughput",
-      "description": "Received from Azure and completed after Kafka acknowledged the write. Rates use a five-minute window.",
+      "id": 19,
+      "type": "bargauge",
+      "title": "Incoming XML by source · selected range",
+      "description": "Uncompressed SIRI payloads completed in Azure. Estimated from Prometheus samples available in this range. Up to 14 days of history.",
       "datasource": {
         "type": "prometheus",
         "uid": "dsb-prometheus"
@@ -246,6 +246,204 @@
       "gridPos": {
         "x": 0,
         "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "decbytes",
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dsb-prometheus"
+          },
+          "expr": "increase(dsb_ingest_payload_bytes_total{source!=\"\"}[$__range])",
+          "legendFormat": "{{source}}",
+          "refId": "A",
+          "range": false,
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "type": "bargauge",
+      "title": "Kafka writes by source · selected range",
+      "description": "Acknowledged batches including 61-byte headers and NeTEx changes. Excludes indexes, transaction markers and filesystem overhead. Estimated from Prometheus samples available in this range. Up to 14 days of history.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dsb-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "decbytes",
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dsb-prometheus"
+          },
+          "expr": "increase(dsb_kafka_batch_bytes_total[$__range])",
+          "legendFormat": "{{source}}",
+          "refId": "A",
+          "range": false,
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "type": "timeseries",
+      "title": "Completed messages by source",
+      "description": "SIRI messages completed per minute over five minutes. Includes all vehicle types in the subscription.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dsb-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: msg/min",
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dsb-prometheus"
+          },
+          "expr": "rate(dsb_ingest_completed_total{source!=\"\"}[5m])*60",
+          "legendFormat": "{{source}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "type": "timeseries",
+      "title": "Kafka write rate by source",
+      "description": "Acknowledged Kafka batch bytes per second averaged over five minutes, including NeTEx changes.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dsb-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps",
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "dsb-prometheus"
+          },
+          "expr": "rate(dsb_kafka_batch_bytes_total[5m])",
+          "legendFormat": "{{source}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "All SIRI messages per minute",
+      "description": "Received from Azure and completed after Kafka acknowledged the write. Rates use a five-minute window.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "dsb-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 20,
         "w": 12,
         "h": 8
       },
@@ -273,7 +471,7 @@
             "type": "prometheus",
             "uid": "dsb-prometheus"
           },
-          "expr": "rate(dsb_ingest_received_total[5m])*60",
+          "expr": "sum(rate(dsb_ingest_received_total[5m])*60)",
           "legendFormat": "Received / min",
           "refId": "A",
           "range": true,
@@ -284,7 +482,7 @@
             "type": "prometheus",
             "uid": "dsb-prometheus"
           },
-          "expr": "rate(dsb_ingest_completed_total[5m])*60",
+          "expr": "sum(rate(dsb_ingest_completed_total[5m])*60)",
           "legendFormat": "Completed / min",
           "refId": "B",
           "range": true,
@@ -303,7 +501,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 4,
+        "y": 20,
         "w": 12,
         "h": 8
       },
@@ -311,7 +509,7 @@
         "defaults": {
           "unit": "s",
           "color": {
-            "mode": "palette-classic"
+            "mode": "palette-classic-by-name"
           }
         },
         "overrides": []
@@ -332,7 +530,7 @@
             "uid": "dsb-prometheus"
           },
           "expr": "clamp_min(dsb_ingest_last_completion_timestamp_seconds - dsb_ingest_last_enqueue_timestamp_seconds, 0)",
-          "legendFormat": "Enqueue to completion",
+          "legendFormat": "{{source}}",
           "refId": "A",
           "range": true,
           "instant": false
@@ -350,7 +548,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 12,
+        "y": 28,
         "w": 12,
         "h": 8
       },
@@ -358,7 +556,7 @@
         "defaults": {
           "unit": "s",
           "color": {
-            "mode": "palette-classic"
+            "mode": "palette-classic-by-name"
           }
         },
         "overrides": []
@@ -379,7 +577,7 @@
             "uid": "dsb-prometheus"
           },
           "expr": "rate(dsb_ingest_forward_duration_seconds_total[5m]) / (rate(dsb_ingest_completed_total[5m]) > 0)",
-          "legendFormat": "Forwarding time",
+          "legendFormat": "{{source}}",
           "refId": "A",
           "range": true,
           "instant": false
@@ -389,7 +587,7 @@
     {
       "id": 8,
       "type": "timeseries",
-      "title": "XML payload throughput",
+      "title": "Incoming XML by source",
       "description": "Uncompressed payload bytes handled by the worker. Use volume growth for physical storage.",
       "datasource": {
         "type": "prometheus",
@@ -397,7 +595,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 12,
+        "y": 28,
         "w": 12,
         "h": 8
       },
@@ -405,7 +603,7 @@
         "defaults": {
           "unit": "Bps",
           "color": {
-            "mode": "palette-classic"
+            "mode": "palette-classic-by-name"
           }
         },
         "overrides": []
@@ -426,7 +624,7 @@
             "uid": "dsb-prometheus"
           },
           "expr": "rate(dsb_ingest_payload_bytes_total[5m])",
-          "legendFormat": "Raw XML",
+          "legendFormat": "{{source}}",
           "refId": "A",
           "range": true,
           "instant": false
@@ -444,7 +642,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 20,
+        "y": 36,
         "w": 12,
         "h": 8
       },
@@ -502,7 +700,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 20,
+        "y": 36,
         "w": 12,
         "h": 8
       },
@@ -549,7 +747,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 28,
+        "y": 44,
         "w": 12,
         "h": 8
       },
@@ -578,7 +776,7 @@
             "uid": "dsb-prometheus"
           },
           "expr": "up{job=~\"kafka|ingest\"}",
-          "legendFormat": "{{job}} scrape",
+          "legendFormat": "{{job}} {{source}} scrape",
           "refId": "A",
           "range": true,
           "instant": false
@@ -589,7 +787,7 @@
             "uid": "dsb-prometheus"
           },
           "expr": "changes(dsb_ingest_start_time_seconds[1h])",
-          "legendFormat": "Worker restarts / hour",
+          "legendFormat": "{{source}} restarts / hour",
           "refId": "B",
           "range": true,
           "instant": false
@@ -607,7 +805,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 28,
+        "y": 44,
         "w": 12,
         "h": 8
       },
@@ -665,7 +863,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 36,
+        "y": 52,
         "w": 6,
         "h": 4
       },
@@ -707,7 +905,7 @@
       },
       "gridPos": {
         "x": 6,
-        "y": 36,
+        "y": 52,
         "w": 6,
         "h": 4
       },
@@ -749,7 +947,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 36,
+        "y": 52,
         "w": 6,
         "h": 4
       },
@@ -791,7 +989,7 @@
       },
       "gridPos": {
         "x": 18,
-        "y": 36,
+        "y": 52,
         "w": 6,
         "h": 4
       },
@@ -833,7 +1031,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 40,
+        "y": 56,
         "w": 12,
         "h": 7
       },
@@ -873,7 +1071,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 40,
+        "y": 56,
         "w": 12,
         "h": 7
       },

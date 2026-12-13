@@ -1,6 +1,7 @@
 // The same train number can refer to unrelated journeys on different feeds.
-const historyOperators={'785':'DSB','787':'NT','789':'DSB Vores Tog','800':'Skånetrafiken'}
+const historyOperators={'785':'DSB','787':'NT','789':'DSB Vores Tog','800':'Skånetrafiken','801':'DSB S-tog'}
 function historyDataset(line){
+  if(/^(A|B|Bx|C|E|F|H)$/.test(line))return '801'
   if(line==='75'||line==='76')return '787'
   if(line==='030'||line==='031'||line==='RX')return '789'
   if(/^80[2-6]$/.test(line))return '800'

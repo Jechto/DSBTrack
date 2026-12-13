@@ -60,7 +60,8 @@ function rebuildHistory(){
   const windows={}
   let feedStart=Infinity,feedEnd=-Infinity
   for(const [id,feed] of Object.entries(feeds)){
-    if(!feed?.first || (historyLine!=='RE' && id!=='785'))continue
+    if(!feed?.first || (historyLine==='S')!==(id==='801'))continue
+    if(historyLine!=='RE' && historyLine!=='S' && id!=='785')continue
     const start=Math.max(lo,civilMinute(feed.first)),end=Math.min(hi,civilMinute(feed.last))
     if(start>end)continue
     windows[id]={start,end}
@@ -192,7 +193,8 @@ function historyDetails(leg){
   const historyDetail=node('div','')
   historyDetail.id='history-detail'
   const n=leg.values.length
-  historyDetail.append(node('small',(historyLine==='RE'?'RE/RA':historyLine)+' · DELAY HISTORY'),node('b',leg.from+' → '+leg.to))
+  const service=$('#history-lines [aria-pressed=true]').textContent
+  historyDetail.append(node('small',service+' · DELAY HISTORY'),node('b',leg.from+' → '+leg.to))
   function stat(label,value,delta,kind){
     const row=node('div',label)
     row.className='history-stat'

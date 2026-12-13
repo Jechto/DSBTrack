@@ -373,7 +373,8 @@ func reverseDiff(old, next timetable) []reverseChange {
 }
 
 func publishReverse(ctx context.Context, topic, currentDir string, old, next timetable) (int, error) {
-	client, err := kgo.NewClient(kgo.SeedBrokers("kafka:9092"), kgo.TransactionalID(topic+"-refresh"), kgo.TransactionTimeout(2*time.Minute), kgo.RequiredAcks(kgo.AllISRAcks()))
+	client, err := kgo.NewClient(kgo.SeedBrokers("kafka:9092"), kgo.TransactionalID(topic+"-refresh"),
+		kgo.TransactionTimeout(2*time.Minute), kgo.RequiredAcks(kgo.AllISRAcks()), kgo.WithHooks(&batchBytes))
 	if err != nil {
 		return 0, err
 	}

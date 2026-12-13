@@ -36,6 +36,10 @@ func historyNumber(id string, trip siriJourney) string {
 		if trip.Operator == "Skånetrafiken" && trip.Product == "080" {
 			return number
 		}
+	case "801":
+		if trip.Operator == "DSB S-tog" && trip.Product == "006" {
+			return number
+		}
 	}
 	return ""
 }
@@ -84,7 +88,7 @@ func (feeds historyFeeds) snapshot(cutoff string, preview historyFeeds) historyS
 		out = f.days.snapshot(cutoff, f.first, f.last)
 	}
 	out.Regional = make(map[string]historySnapshot)
-	for _, id := range []string{"787", "789", "800"} {
+	for _, id := range []string{"787", "789", "800", "801"} {
 		f := feeds[id]
 		if f == nil {
 			f = preview[id]

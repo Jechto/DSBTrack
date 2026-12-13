@@ -52,6 +52,8 @@ func TestRegionalHistory(t *testing.T) {
 	add("787", "NT", "065", "76", "10:10", cancel)
 	add("787", "NT", "013", "75", "10:10", cancel)
 	add("800", "Skånetrafiken", "080", "5310", "10:10", update)
+	add("801", "DSB S-tog", "006", "B", "10:10", update)
+	add("801", "DSB", "004", "B", "10:10", cancel)
 	add("789", "NT", "065", "75", "10:02", cancel)
 	s := feeds.snapshot(day, nil)
 	if _, ok := s.Regional["789"].Days[day]["5310"]; ok {
@@ -64,6 +66,7 @@ func TestRegionalHistory(t *testing.T) {
 	nt := s.Regional["787"]
 	if !slices.Equal(s.Regional["789"].Days[day]["5310"], want) ||
 		!slices.Equal(s.Regional["800"].Days[day]["5310"], want) ||
+		!slices.Equal(s.Regional["801"].Days[day]["5310"], want) ||
 		!slices.Equal(nt.Days[day]["75:5310"], want) ||
 		!slices.Equal(nt.Days[day]["76:5310"], blocked) ||
 		!slices.Equal(s.Days[day]["5310"], blocked) ||

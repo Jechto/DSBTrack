@@ -6,9 +6,19 @@ scrape_configs:
   - job_name: ingest
     static_configs:
       - targets: ["ingest:9110"]
+        labels: {source: "785 DSB"}
+      - targets: ["regional-787:9110"]
+        labels: {source: "787 NT"}
+      - targets: ["regional-789:9110"]
+        labels: {source: "789 GoCollective"}
+      - targets: ["regional-800:9110"]
+        labels: {source: "800 Skånetrafiken"}
+      - targets: ["regional-801:9110"]
+        labels: {source: "801 S-tog"}
   - job_name: kafka
     static_configs:
       - targets: ["kafka-exporter:9308"]
   - job_name: netex
     static_configs:
       - targets: ["netex:9111"]
+        labels: {source: "242 NeTEx"}

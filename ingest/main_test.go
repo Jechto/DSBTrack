@@ -10,6 +10,18 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
+func TestKafkaBatchBytes(t *testing.T) {
+	var b kafkaBatchBytes
+	for _, n := range []int{200, 300} {
+		b.OnProduceBatchWritten(kgo.BrokerMetadata{}, "dsb.raw", 0, kgo.ProduceBatchMetrics{
+			NumRecords: 2, CompressedBytes: n, UncompressedBytes: 1500,
+		})
+	}
+	if got := b.Load(); got != 622 {
+		t.Fatalf("batch bytes %d, want compressed records plus two headers", got)
+	}
+}
+
 type fake struct {
 	record                  *kgo.Record
 	publishErr, completeErr error

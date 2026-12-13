@@ -105,6 +105,10 @@ services:
     <<: *receiver
     profiles: [siri-800]
     command: ["-dataset=800"]
+  regional-801:
+    <<: *receiver
+    profiles: [siri-801]
+    command: ["-dataset=801"]
 
   delays:
     image: dsbtrack-ingest

@@ -6,7 +6,25 @@ import (
 	"net/http"
 	"sync/atomic"
 	"time"
+
+	"github.com/twmb/franz-go/pkg/kgo"
 )
+
+// Each worker produces for one source. NeTEx recreates its producer on
+// refresh, so keep the counter alive across clients in the same process.
+type kafkaBatchBytes struct{ atomic.Uint64 }
+
+var batchBytes kafkaBatchBytes
+
+func (b *kafkaBatchBytes) OnProduceBatchWritten(_ kgo.BrokerMetadata, _ string, _ int32, m kgo.ProduceBatchMetrics) {
+	// franz-go excludes the fixed Kafka v2 record batch header.
+	const headerBytes = 61
+	b.Add(uint64(m.CompressedBytes + headerBytes))
+}
+
+func (b *kafkaBatchBytes) serve(w http.ResponseWriter) {
+	fmt.Fprintf(w, "# TYPE dsb_kafka_batch_bytes_total counter\ndsb_kafka_batch_bytes_total %d\n", b.Load())
+}
 
 // All values are accumulated by the ingest loop and read by the scrape handler.
 type ingestMetrics struct {
@@ -43,5 +61,8 @@ func (m *ingestMetrics) serve(w http.ResponseWriter, _ *http.Request) {
 	if t := m.latestCompletion.Load(); t > 0 {
 		fmt.Fprintf(w, "# TYPE dsb_ingest_last_completion_timestamp_seconds gauge\ndsb_ingest_last_completion_timestamp_seconds %.3f\n", float64(t)/1e3)
 	}
-	writeVolumeMetrics(w)
+	batchBytes.serve(w)
+	if *dataset == "785" {
+		writeVolumeMetrics(w)
+	}
 }

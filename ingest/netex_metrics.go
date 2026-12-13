@@ -27,6 +27,7 @@ func authorizeTimetable(ctx context.Context, credential *azidentity.ClientSecret
 
 func (index *netexScheduleIndex) serve(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+	batchBytes.serve(w)
 	if stamp, err := os.Stat(filepath.Join(netexDir, "last-check")); err == nil {
 		fmt.Fprintf(w, "# TYPE dsb_netex_last_check_timestamp_seconds gauge\ndsb_netex_last_check_timestamp_seconds %d\n", stamp.ModTime().Unix())
 	}

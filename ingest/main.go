@@ -58,7 +58,7 @@ func receiverConfig(id string) string {
 	switch id {
 	case "785":
 		return "/run/dsb/azure.json"
-	case "787", "789", "800":
+	case "787", "789", "800", "801":
 		return "/run/dsb/azure-" + id + ".json"
 	}
 	return ""
@@ -156,6 +156,7 @@ func run(ctx context.Context) error {
 	}
 
 	kafka, err := kgo.NewClient(
+		kgo.WithHooks(&batchBytes),
 		kgo.SeedBrokers("kafka:9092"),
 		kgo.RequiredAcks(kgo.AllISRAcks()),
 		kgo.ProducerBatchCompression(kgo.GzipCompression()),

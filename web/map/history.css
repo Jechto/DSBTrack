@@ -46,11 +46,13 @@
 .history-station,.history-value{white-space:nowrap;width:max-content!important;height:auto!important;background:white;box-shadow:0 1px 5px #132f4233;border-radius:5px;font:700 12px/20px system-ui;padding:0 6px}
 .history-value span{display:flex;align-items:center;gap:4px;font-variant-numeric:tabular-nums}
 .history-value b{display:inline-block;font-size:14px}
-@media(max-width:1010px){#history-controls{left:20px;top:87px}}
+@media(max-width:1040px){#history-controls{left:20px;top:87px}}
 @media(max-width:620px){
  #history-controls{left:10px;right:10px;top:67px;padding:6px 9px}
  #history-controls:not([hidden]){gap:5px;justify-content:space-between}
  #history-controls strong{display:none}
+ #history-lines button{min-width:30px;padding:0 5px;font-size:12px}
+ #history-controls select{flex:1;min-width:0;max-width:145px}
  #history-close{margin:0}
  #history-key{bottom:30px;left:10px;padding:10px 13px}
  .history-mode nav{top:125px}

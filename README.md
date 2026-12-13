@@ -109,6 +109,7 @@ receivers as they would compete for messages.
 | DSB Vores Tog | azure-789.json | siri-789 | regional-789 |
 | NT | azure-787.json | siri-787 | regional-787 |
 | Öresundståg / Skånetrafiken | azure-800.json | siri-800 | regional-800 |
+| DSB S-tog | azure-801.json | siri-801 | regional-801 |
 
 Once deployed with the new history and live consumers, test one subscription
 at a time on the host. A peek leaves the queued message untouched.
@@ -200,7 +201,9 @@ For a local preview, run docker build -t dsbtrack-preview web and docker run --r
 
 ## Monitoring
 
-Open https://dsb.jechto.com/grafana/ and sign in to view the DSBTrack dashboard. Prometheus scrapes the Go worker and Kafka Exporter every 15 seconds. It keeps up to 14 days or 512 MB of metrics on its own Docker volume. The raw Kafka topic keeps its existing 365-day retention on the Hetzner volume.
+Open [DSBTrack · Ingest and Kafka](https://dsb.jechto.com/grafana/d/dsbtrack-ingest/) and sign in. Prometheus scrapes the five SIRI receivers, NeTEx and Kafka Exporter every 15 seconds. It keeps up to 14 days or 512 MB of metrics on its own Docker volume. The raw Kafka topic keeps its existing 365-day retention on the Hetzner volume.
+
+The source panels show uncompressed SIRI XML bytes and acknowledged Kafka batch bytes over the selected time range. Kafka totals include compressed records, batch headers and NeTEx changes. Use the volume panels for actual disk use including indexes and other files. The totals are estimates from counter increases since monitoring began. Choose a full week of samples before estimating annual growth. Optional receivers appear offline when their Compose profiles are disabled.
 
 The dashboard shows throughput, time from Azure enqueue to completion, forwarding time, worker restarts, Kafka offsets, replicas and disk use. The enqueue-to-completion graph measures ingester freshness. It does not measure train delays. Azure and Kafka errors are logged by the worker.
 
