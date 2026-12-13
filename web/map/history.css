@@ -3,7 +3,8 @@
 .history-mode :is(#timeline,#activity,#layers,#clear-service){display:none}
 #history-controls,#history-key{position:fixed;z-index:1000;background:white;box-shadow:0 3px 15px #132f4226,0 0 0 1px #112c3810;border-radius:15px}
 #history-controls:not([hidden]){display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-#history-controls{top:20px;left:452px;right:86px;max-width:470px;padding:10px 13px;font-size:14px}
+#history-controls{top:20px;left:452px;right:86px;max-width:565px;padding:10px 13px;font-size:14px}
+#history-detail select{width:100%;margin-bottom:8px;padding:6px;border:1px solid #d5e0e0;border-radius:7px;color:#087479;background:white;font:600 13px system-ui}
 #history-lines{border-radius:9px;background:#edf3f3;display:flex;padding:3px}
 #history-lines button{font:700 13px system-ui;min-width:40px;height:32px}
 #history-controls select,#history-dates input{color:inherit;font:600 13px system-ui;border:1px solid #d5e0e0;border-radius:7px;background:white;padding:7px}
@@ -44,15 +45,31 @@
  .history-mode:has(#history-dates:not([hidden])) #history-detail{max-height:calc(100dvh - 265px)}
 }
 .history-station,.history-value{white-space:nowrap;width:max-content!important;height:auto!important;background:white;box-shadow:0 1px 5px #132f4233;border-radius:5px;font:700 12px/20px system-ui;padding:0 6px}
-.history-value span{display:flex;align-items:center;gap:4px;font-variant-numeric:tabular-nums}
+.history-value span{display:flex;align-items:center;justify-content:center;gap:4px;font-variant-numeric:tabular-nums}
+.history-value div:has(small){width:76px;text-align:center}
 .history-value b{display:inline-block;font-size:14px}
-@media(max-width:1040px){#history-controls{left:20px;top:87px}}
+.history-station.history-wait{padding:0;text-align:center}
+.history-wait>div{display:grid}
+.history-wait span{grid-column:1/-1;overflow:hidden;text-overflow:ellipsis}
+.history-wait small,.history-value small{display:block;color:#087479;font:600 10px/16px system-ui}
+.history-wait button{display:flex;align-items:center;justify-content:center;gap:4px;height:24px;padding:0;border-top:1px solid #e1eaec;border-radius:0;font-variant-numeric:tabular-nums}
+.history-wait button:nth-child(odd){border-left:1px solid #e1eaec}
+.history-wait button:hover,.history-wait button[aria-pressed=true]{background:#e2f2f2}
+.history-wait b{font-size:14px}
+@media(max-width:1110px){#history-controls{left:20px;top:87px}}
 @media(max-width:620px){
  #history-controls{left:10px;right:10px;top:67px;padding:6px 9px}
- #history-controls:not([hidden]){gap:5px;justify-content:space-between}
+ #history-controls:not([hidden]){display:grid;grid-template-columns:1fr 1fr 24px;gap:5px}
  #history-controls strong{display:none}
  #history-lines button{min-width:30px;padding:0 5px;font-size:12px}
- #history-controls select{flex:1;min-width:0;max-width:145px}
+ #history-controls select{min-width:0;width:100%;padding:6px 3px;font-size:12px}
+ #history-range{grid-column:2/4}
+ #history-dates{grid-column:1/4}
+ #history-lines{order:-1;grid-column:1/3}
+ #history-lines button{flex:1}
+ #history-close{order:-1}
+ .history-mode nav{margin-top:39px}
+ #history-detail{max-height:calc(100dvh - 270px)}
  #history-close{margin:0}
  #history-key{bottom:30px;left:10px;padding:10px 13px}
  .history-mode nav{top:125px}

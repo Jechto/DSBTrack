@@ -8,9 +8,22 @@ const {gunzipSync}=require('node:zlib')
 const map=path.join(__dirname,'../web/map')
 const read=file=>fs.readFileSync(path.join(map,file),'utf8')
 const departures=read('departures.js')
-const {historyDataset,historyReports,historyPair,liveNumber,liveDelays}=vm.runInNewContext(
+const {historyDataset,historyReports,historyPair,historyWait,liveNumber,liveDelays}=vm.runInNewContext(
   departures.slice(0,departures.indexOf('const clockDate'))+read('history-feed.js')+
-  ';({historyDataset,historyReports,historyPair,liveNumber,liveDelays})')
+  ';({historyDataset,historyReports,historyPair,historyWait,liveNumber,liveDelays})')
+
+const stop={offsets:new Map([['2/20/0',0],['2/22/5',5]])}
+assert.equal(historyWait(stop,2,20,22).delta,5)
+assert(historyWait(stop,2,20,22).forecast)
+assert.equal(historyWait(stop,2,20,23).reason,'missing')
+stop.offsets.set('2/22/1',0)
+stop.offsets.set('2/20/0',2)
+assert.equal(historyWait(stop,2,20,22).delta,-2)
+assert(!historyWait(stop,2,20,22).forecast)
+stop.offsets.set('2/20/0',3)
+assert.equal(historyWait(stop,2,20,22).reason,'invalid')
+stop.offsets.set('2/20/3',0)
+assert.equal(historyWait(stop,2,20,22).reason,'excluded')
 
 // Two feeds with the same train ID must not share time reports.
 const dsb={number:'101',line:'RE'},ra={number:'101',line:'030'}

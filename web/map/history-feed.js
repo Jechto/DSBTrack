@@ -101,13 +101,25 @@ function historyReports(trips,schedule,feeds,date){
 
 // Keep exclusion reasons and sample counts identical in the map and audit.
 function historyPair(report,src,dep,dst,arr){
+  return historyInterval(report,src,dep,dst,arr,false)
+}
+
+function historyWait(report,stop,arr,dep){
+  return historyInterval(report,stop,arr,stop,dep,true)
+}
+
+function historyInterval(report,src,start,dst,end,wait){
   if(!report)return {reason:'missing'}
   const {offsets}=report
-  const a=src+'/'+dep+'/',b=dst+'/'+arr+'/'
-  if(report.cancelled || offsets.has(a+2) || offsets.has(b+3))return {reason:'excluded'}
-  const out=offsets.get(a+1)??offsets.get(a+5),arrival=offsets.get(b+0)??offsets.get(b+4)
-  if(out==null || arrival==null)return {reason:'missing'}
-  const delta=arrival-out
-  if(arr<=dep || arr-dep+delta<=0)return {reason:'invalid'}
-  return {delta,forecast:!offsets.has(a+1)||!offsets.has(b+0)}
+  const a=src+'/'+start+'/',b=dst+'/'+end+'/'
+  const first=wait?0:1,last=1-first
+  if(report.cancelled || offsets.has(a+(3-first)) || offsets.has(b+(3-last)))return {reason:'excluded'}
+  const before=offsets.get(a+first)??offsets.get(a+(first+4))
+  const after=offsets.get(b+last)??offsets.get(b+(last+4))
+  if(before==null || after==null)return {reason:'missing'}
+  const delta=after-before
+  // Whole-minute reports can legitimately show zero minutes at a platform.
+  const minimum=wait?0:1
+  if(end-start<minimum || end-start+delta<minimum)return {reason:'invalid'}
+  return {delta,forecast:!offsets.has(a+first)||!offsets.has(b+last),before,after}
 }

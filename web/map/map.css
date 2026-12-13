@@ -87,5 +87,5 @@ aside input:focus-visible{outline:2px solid teal}
 .odometer span{position:relative;overflow:hidden;perspective:55px;min-width:16px;text-align:center;padding:0 2px;color:white;border-radius:3px;background:linear-gradient(#254956,#143645 48%,#0b2734 50%,#143645 54%,#244854)}
 .odometer b{display:block;font-weight:inherit}
 .odometer b[aria-hidden]{position:absolute;inset:0;opacity:0}
-.odometer span:nth-child(n+5){color:#9ff3df}
+.odometer span:nth-last-child(-n+3){color:#9ff3df}
 @media(max-width:850px){#activity{display:none}}

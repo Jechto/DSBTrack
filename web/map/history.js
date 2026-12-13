@@ -3,6 +3,9 @@
 const historyStations=new Set(), historyShapes=new Map()
 const rangeControl=$('#history-range'),fromDate=$('#history-from'),toDate=$('#history-to')
 const historySummary=$('#history-summary')
+const metricControl=$('#history-metric')
+let waitNext=''
+const waits=new Map()
 const historyPopup=L.popup({className:'history-popup',offset:[0,-10],maxWidth:310})
 historyPopup.on('remove',()=>{
   historyFocus=null
@@ -14,7 +17,7 @@ const civilMinute=seconds=>{
   return civilDay(day)*dayMinutes+Number(clock.slice(0,2))*60+Number(clock.slice(3))
 }
 const historyStamp=m=>shortDay.format(Math.floor(m/dayMinutes)*86400000)+' '+hhmm(m%dayMinutes)
-const signed=n=>(n>0?'+':'')+n.toFixed(1)
+const signed=n=>Math.abs(n)<.05?'0.0':(n>0?'+':'')+n.toFixed(1)
 const deltaTextColor=n=>n<-.5?'#006746':n>.5?'#ba211c':'#526472'
 function historyColor(avg){
   if(avg==null)return '#526675'
@@ -34,8 +37,59 @@ function historyShape(trip,i){
   return historyShapes.get(key)
 }
 
+function historySeries(key,from,to){
+  return {key,from,to,planned:0,scheduled:0,forecasts:0,values:[],sum:0,avg:null,
+    outside:new Set(),adjusted:0,preview:0,excluded:0,invalid:0,missing:0,lateStarts:0}
+}
+
+function addSample(series,sample,operator,adjusted,preview){
+  series.scheduled++
+  if(!sample){
+    series.outside.add(operator)
+    return
+  }
+  series.planned++
+  if(sample.reason){
+    series[sample.reason]++
+    return
+  }
+  if(adjusted)series.adjusted++
+  if(preview)series.preview++
+  if(sample.forecast)series.forecasts++
+  if(sample.before<=0 && sample.after>0)series.lateStarts++
+  series.sum+=sample.delta
+  series.values.push(sample.delta)
+  series.avg=series.sum/series.values.length
+}
+
+// Use the first kilometre of track so express and stopping trains leaving
+// on the same line share an arrow even if their next stops differ.
+function waitRoute(station,leg){
+  if(station.routes.has(leg.to))return station.routes.get(leg.to)
+  const origin=L.latLng(leg.points[0])
+  const target=leg.points.find(p=>origin.distanceTo(p)>=1000)||leg.points.at(-1)
+  const bearing=point=>{
+    const vector=map.project(point,16).subtract(map.project(origin,16))
+    return Math.atan2(vector.y,vector.x)
+  }
+  const angle=bearing(target),destination=bearing(leg.points.at(-1))
+  // At reversing stations such as Aarhus H, both directions initially
+  // leave on the same track. Split them by their onward destinations.
+  let group=station.directions.find(d=>Math.cos(d.track-angle)>Math.SQRT1_2 &&
+    Math.cos(d.destination-destination)>0)
+  if(!group){
+    group={...historySeries(station.key,leg.from),angle,track:angle,destination,names:[]}
+    station.directions.push(group)
+  }
+  group.names.push(leg.to)
+  const route={...historySeries(station.key,leg.from,leg.to),group}
+  station.routes.set(leg.to,route)
+  return route
+}
+
 function rebuildHistory(){
   historyLegs=[]
+  waits.clear()
   historyStations.clear()
   $('#history-span').textContent=''
   const today=Math.floor(now()/dayMinutes)
@@ -72,7 +126,9 @@ function rebuildHistory(){
   // Use the map's service classes, including regional routes with numeric
   // line codes. A train number is only required to match a delay report.
   const trips=Array.from(trafficIndex.values()).filter(t=>filterClass(t.line)===historyLine)
-  let count=0,forecastCount=0,previews=0,maxGap=0
+  const waitsOnly=metricControl.value==='wait',combined=metricControl.value==='both'
+  const intervals=combined?[false,true]:[waitsOnly]
+  let count=0,waitCount=0,forecastCount=0,previews=0,maxGap=0
   for(let day=Math.floor(lo/dayMinutes)-1;day<=Math.floor(hi/dayMinutes);day++){
     const active=trips.filter(t=>schedule.calendars[t.service][day-firstDay]==='1')
     const reports=historyReports(active,schedule,feeds,isoDate(day))
@@ -82,70 +138,83 @@ function rebuildHistory(){
       const dataset=historyDataset(trip.line),period=windows[dataset]
       const report=reports.get(trip)
       const calls=schedule.paths[path]
-      for(let i=0;i<calls.length-1;i++){
-        const [a,,dep]=calls[i],[b,arr]=calls[i+1]
-        if(dep==null || arr==null || arr<dep || day*dayMinutes+dep<lo || day*dayMinutes+arr>hi)continue
+      for(const stationWaits of intervals)for(let i=0;i<calls.length-1;i++){
+        const [a,inTime,dep]=calls[i],[b,arr]=calls[i+1]
         const src=schedule.locations[a],dst=schedule.locations[b]
         const key=src[3]+'/'+dst[3]
-        const id=dataset+'/'+(number||'path'+path)+'/'+key+'/'+dep+'/'+arr
+        const start=stationWaits && i>0?inTime:dep,end=stationWaits?dep:arr
+        if(start==null || end==null || end<start || day*dayMinutes+start<lo || day*dayMinutes+end>hi)continue
+        const id=dataset+'/'+(number||'path'+path)+'/'+(stationWaits?src[3]:key)+'/'+start+'/'+end
         if(seen.has(id))continue
         seen.add(id)
         let leg=legs.get(key)
         if(!leg){
           const shape=historyShape(trip,i)
           const from=schedule.stationNames[a]||stopName(src[0]),to=schedule.stationNames[b]||stopName(dst[0])
-          leg={...shape,key,from,to,planned:0,scheduled:0,forecasts:0,values:[],sum:0,avg:null,
-            outside:new Set(),adjusted:0,preview:0,excluded:0,invalid:0,missing:0}
+          leg={...shape,...historySeries(key,from,to)}
           legs.set(key,leg)
           historyStations.add(from)
           historyStations.add(to)
         }
-        leg.scheduled++
-        if(!period || day*dayMinutes+dep<period.start || day*dayMinutes+arr>period.end){
-          leg.outside.add(historyOperators[dataset])
-          continue
-        }
-        leg.planned++
-        const {reason,delta,forecast}=historyPair(report,src[3],dep,dst[3],arr)
-        if(reason){
-          leg[reason]++
-          continue
-        }
-        if(report.adjusted)leg.adjusted++
+        if(stationWaits && i===0)continue
+        const covered=period && day*dayMinutes+start>=period.start && day*dayMinutes+end<=period.end
+        const sample=covered?(stationWaits?historyWait(report,src[3],inTime,dep):
+          historyPair(report,src[3],dep,dst[3],arr)):null
+        const record=series=>addSample(series,sample,historyOperators[dataset],report?.adjusted,feeds[dataset]?.preview)
+        if(stationWaits){
+          if(!waits.has(leg.from))waits.set(leg.from,{...historySeries(leg.from,leg.from),
+            center:L.latLng(src[2],src[1]),routes:new Map(),directions:[]})
+          const station=waits.get(leg.from)
+          const route=waitRoute(station,leg)
+          record(station)
+          record(route)
+          record(route.group)
+        }else record(leg)
+        if(!sample || sample.reason)continue
         if(feeds[dataset].preview){
-          leg.preview++
           previews++
           maxGap=Math.max(maxGap,feeds[dataset].maxGap||0)
         }
-        if(forecast){
-          leg.forecasts++
-          forecastCount++
-        }
-        leg.sum+=delta
-        leg.values.push(delta)
-        leg.avg=leg.sum/leg.values.length
-        count++
+        if(sample.forecast)forecastCount++
+        if(stationWaits)waitCount++
+        else count++
       }
     }
   }
-  historyLegs=[...legs.values()].sort((a,b)=>a.values.length-b.values.length)
-  const missing=historyLegs.filter(l=>l.avg==null).length
-  if(historyData)historySummary.textContent=historyLegs.length
-    ?count.toLocaleString('en-GB')+' runs · '+forecastCount.toLocaleString('en-GB')+' using forecasts · '+
-      missing+'/'+historyLegs.length+' sections without data'
-    :'No scheduled sections in this range.'
+  historyLegs=[...legs.values()].filter(l=>waitsOnly||l.scheduled).sort((a,b)=>a.values.length-b.values.length)
+  for(const station of waits.values()){
+    for(const d of station.directions){
+      if(station.directions.some(other=>other!==d && Math.cos(other.track-d.track)>Math.SQRT1_2))
+        d.angle=d.destination
+    }
+    station.directions.sort((a,b)=>Math.cos(a.angle)-Math.cos(b.angle))
+    for(const d of station.directions){
+      d.names.sort()
+      d.id='via:'+d.names.join('|')
+      d.label='Towards '+d.names.join(' / ')
+    }
+  }
+  const series=waitsOnly?[...waits.values()]:historyLegs
+  const missing=series.filter(l=>l.avg==null).length
+  if(historyData)historySummary.textContent=combined
+    ?count.toLocaleString('en-GB')+' sections travelled · '+waitCount.toLocaleString('en-GB')+' station stops · '+forecastCount.toLocaleString('en-GB')+' using forecasts'
+    :series.length
+    ?(waitsOnly?waitCount:count).toLocaleString('en-GB')+(waitsOnly?' stops · ':' runs · ')+forecastCount.toLocaleString('en-GB')+' using forecasts · '+
+      missing+'/'+series.length+(waitsOnly?' stations':' sections')+' without data'
+    :'No scheduled stops in this range.'
   $('#history-span').textContent=feedStart<=feedEnd
     ?historyStamp(feedStart)+' – '+historyStamp(feedEnd)+' · Copenhagen'+
       (previews?' · '+previews+' via Transitous preview':'')+
       (maxGap?' · Longest sample gap '+Math.ceil(maxGap/60)+' min':'')
     :'No feed coverage in this range'
-  const focused=legs.get(historyFocus)
+  const focused=waits.get(historyFocus)||historyLegs.find(l=>l.key===historyFocus)
   if(focused)historyPopup.setContent(historyDetails(focused))
   else historyPopup.remove()
   draw()
 }
 
-function showHistoryLeg(leg,at){
+function showHistoryLeg(leg,at,direction=''){
+  waitNext=direction
   historyFocus=leg.key
   historyPopup.options.autoPanPaddingTopLeft=L.point(12,$('#history-controls').getBoundingClientRect().bottom+10)
   historyPopup.options.autoPanPaddingBottomRight=L.point(innerWidth<440?10:73,24)
@@ -190,11 +259,32 @@ function historyHistogram(sorted){
 }
 
 function historyDetails(leg){
+  const stationWaits=!!leg.routes
   const historyDetail=node('div','')
   historyDetail.id='history-detail'
-  const n=leg.values.length
   const service=$('#history-lines [aria-pressed=true]').textContent
-  historyDetail.append(node('small',service+' · DELAY HISTORY'),node('b',leg.from+' → '+leg.to))
+  historyDetail.append(node('small',service+(stationWaits?' · STATION WAIT':' · DELAY HISTORY')),
+    node('b',stationWaits?leg.from:leg.from+' → '+leg.to))
+  if(stationWaits){
+    const station=leg
+    const select=document.createElement('select')
+    select.setAttribute('aria-label','Direction or next stop')
+    select.add(new Option('All directions',''))
+    for(const d of station.directions){
+      select.add(new Option(d.label,d.id))
+      if(d.names.length>1)for(const name of d.names)select.add(new Option('Next stop → '+name,name))
+    }
+    if(![...select.options].some(o=>o.value===waitNext))waitNext=''
+    select.value=waitNext
+    select.onchange=()=>{
+      waitNext=select.value
+      historyPopup.setContent(historyDetails(station))
+      draw()
+    }
+    historyDetail.append(select)
+    if(waitNext)leg=station.directions.find(d=>d.id===waitNext)||station.routes.get(waitNext)
+  }
+  const n=leg.values.length
   function stat(label,value,delta,kind){
     const row=node('div',label)
     row.className='history-stat'
@@ -212,7 +302,7 @@ function historyDetails(leg){
   }
   if(leg.missing)stat('Missing departure or arrival time',leg.missing)
   if(leg.excluded)stat('Cancelled or flagged',leg.excluded)
-  if(leg.invalid)stat('Invalid travel time',leg.invalid)
+  if(leg.invalid)stat(stationWaits?'Invalid station times':'Invalid travel time',leg.invalid)
   if(leg.outside.size)stat('Outside feed coverage · '+[...leg.outside].join(', '),leg.scheduled-leg.planned)
   if(leg.preview)historyDetail.append(node('div',leg.preview+' included via Transitous preview'))
   if(leg.adjusted)historyDetail.append(node('div',leg.adjusted+' included via NT timetable matching'))
@@ -220,22 +310,29 @@ function historyDetails(leg){
     const sorted=leg.values.slice().sort((a,b)=>a-b)
     const median=(sorted[Math.floor((n-1)/2)]+sorted[Math.floor(n/2)])/2
     const sd=n>1?Math.sqrt(sorted.reduce((sum,v)=>sum+(v-leg.avg)**2,0)/(n-1)):null
-    const title=node('div','Net delay per train (min)')
+    const title=node('div',stationWaits?'Wait vs schedule (min)':'Net delay per train (min)')
     title.className='history-chart-title'
     title.append(node('span',n+(n===1?' train':' trains')))
-    historyDetail.append(title,node('div','Arrival delay − departure delay'),historyHistogram(sorted))
+    historyDetail.append(title,node('div',stationWaits?'Departure delay − arrival delay':'Arrival delay − departure delay'),historyHistogram(sorted))
+    if(stationWaits){
+      stat('Arrived early or on time, left late',leg.lateStarts+' / '+n)
+      historyDetail.append(node('div','Early arrivals can increase the wait even when the train leaves on time.'))
+    }
     stat('Mean',signed(leg.avg)+' min',leg.avg)
     stat('Median',signed(median)+' min',median)
     stat('Standard deviation',sd==null?'Need 2 runs':sd.toFixed(2)+' min')
   }else historyDetail.append(node('div','No net delay to calculate.'))
-  const reverse=historyLegs.find(l=>l.from===leg.to && l.to===leg.from)
+  const opposite=stationWaits && waitNext && waits.get(historyFocus).directions.length===2 &&
+    waits.get(historyFocus).directions.find(d=>d!==(leg.group||leg) && Math.cos(d.angle-(leg.group||leg).angle)<0)
+  const reverse=opposite || (!stationWaits && historyLegs.find(l=>l.from===leg.to && l.to===leg.from))
   if(reverse){
     const swap=node('button','⇄ Reverse direction · '+(reverse.avg==null?'No data':signed(reverse.avg)+' min'))
     swap.className='history-reverse'
     swap.onclick=event=>{
       // Replacing the button detaches it before Leaflet checks the click target.
       event.stopPropagation()
-      showHistoryLeg(reverse,historyPopup.getLatLng())
+      if(opposite)showHistoryLeg(waits.get(historyFocus),historyPopup.getLatLng(),opposite.id)
+      else showHistoryLeg(reverse,historyPopup.getLatLng())
     }
     historyDetail.append(swap)
   }
@@ -263,6 +360,74 @@ function drawHistory(){
   const z=map.getZoom(),bounds=map.getBounds().pad(.1)
   const weight=z<8?3:z<10?5:7
   const visible=historyLegs.filter(l=>bounds.intersects(l.bounds))
+  const detailed=z>=11
+  const waitTitle=(name,direction,avg)=>name+' · '+direction+' · Mean station wait vs schedule · '+
+    (avg==null?'No data':signed(avg)+' min')
+  function drawWaits(labels,onRail=()=>false){
+    const size=map.getSize()
+    for(const el of document.querySelectorAll('header,#history-controls,#history-key,nav')){
+      const {x,y,width,height}=el.getBoundingClientRect()
+      labels.push({x:x+width/2,y:y+height/2,w:width/2,h:height/2})
+    }
+    const stops=[...waits.values()].filter(s=>bounds.contains(s.center))
+    stops.sort((a,b)=>Number(b.from===historyFocus)-Number(a.from===historyFocus)||b.scheduled-a.scheduled)
+    const dots=stops.map(s=>map.latLngToContainerPoint(s.center))
+    for(const station of stops){
+      const {avg,center,from}=station
+      const open=()=>showHistoryLeg(station,center)
+      const text=waitTitle(from,'All directions',avg)
+      const selected=historyFocus===from
+      const plain=!detailed && metricControl.value==='both'
+      L.circleMarker(center,{radius:selected?9:plain?3:detailed?7:5,color:plain||selected?'#112e40':'white',
+        weight:plain?1.5:2,fillColor:plain?'white':historyColor(avg),fillOpacity:1,
+        dashArray:!plain && avg==null?'3 2':null,bubblingMouseEvents:false})
+        .bindTooltip(node('span',text)).on('click',open).addTo(overlay)
+      const p=map.latLngToContainerPoint(center)
+      const cols=Math.min(2,station.directions.length)
+      const w=Math.ceil(Math.max(labelMeasure.measureText(from).width+18,detailed?124:0)/2)
+      const h=detailed?18+12*Math.ceil(station.directions.length/cols):10
+      const positions=[[0,-h-12],[0,h+12],[w+12,0],[-w-12,0]].map(d=>p.add(d))
+        .filter(q=>q.x>w && q.x<size.x-w && q.y>h && q.y<size.y-h-35 &&
+          !dots.some(d=>Math.abs(q.x-d.x)<w+8 && Math.abs(q.y-d.y)<h+8) &&
+          !labels.some(l=>Math.abs(q.x-l.x)<w+l.w+5 && Math.abs(q.y-l.y)<h+l.h+5))
+      const pos=positions.find(q=>!onRail(q,w,h))||positions[0]
+      if(!pos)continue
+      labels.push({x:pos.x,y:pos.y,w,h})
+      if(!detailed){
+        const name=node('span',from)
+        name.title=text
+        badge(center,name,'history-station',[w-3+p.x-pos.x,h+p.y-pos.y],open)
+        continue
+      }
+      const tag=node('div','')
+      tag.style.width=2*w+'px'
+      tag.style.gridTemplateColumns='repeat('+cols+',1fr)'
+      const heading=node('span',from)
+      heading.title=text
+      heading.append(node('small','Station Wait Δ - min'))
+      tag.append(heading)
+      for(const d of station.directions){
+        const button=node('button',d.avg==null?'N/A':signed(d.avg))
+        const arrow=node('b','➜')
+        arrow.style.transform='rotate('+d.angle+'rad)'
+        button.prepend(arrow)
+        button.style.color=deltaTextColor(d.avg)
+        button.title=waitTitle(from,d.label,d.avg)
+        button.setAttribute('aria-label',button.title)
+        button.setAttribute('aria-pressed',String(selected && (waitNext===d.id||station.routes.get(waitNext)?.group===d)))
+        button.onclick=e=>{
+          e.stopPropagation()
+          showHistoryLeg(station,center,d.id)
+        }
+        tag.append(button)
+      }
+      badge(center,tag,'history-station history-wait',[w+p.x-pos.x,h+p.y-pos.y],open)
+    }
+  }
+  if(metricControl.value==='wait'){
+    for(const leg of visible)L.polyline(leg.points,{weight:3,color:'#637e89',opacity:.5,interactive:false}).addTo(overlay)
+    return drawWaits([])
+  }
   const measured=visible.filter(l=>l.avg!=null)
   const lines=visible.map(leg=>{
     // Reserve an outer lane only where a measured service can cover a
@@ -299,15 +464,21 @@ function drawHistory(){
       }
     }
   }
-  function reserve(p,w,h){
-    if(occupied.some(r=>Math.abs(p.x-r.x)<w+r.w && Math.abs(p.y-r.y)<h+r.h))return false
+  function onRail(p,w,h){
     for(let y=Math.floor((p.y-h)/6);y<=Math.floor((p.y+h)/6);y++)
       for(let x=Math.floor((p.x-w)/6);x<=Math.floor((p.x+w)/6);x++)
-        if(rail.has(y*100000+x))return false
+        if(rail.has(y*100000+x))return true
+    return false
+  }
+  function reserve(p,w,h){
+    if(occupied.some(r=>Math.abs(p.x-r.x)<w+r.w && Math.abs(p.y-r.y)<h+r.h))return false
+    if(p.x<w||p.x>size.x-w||p.y<h||p.y>size.y-h-35||onRail(p,w,h))return false
     occupied.push({x:p.x,y:p.y,w,h})
     return true
   }
+  if(metricControl.value==='both')drawWaits(occupied,onRail)
   for(const s of stations){
+    if(waits.has(s.name))continue
     if(!historyStations.has(s.name)||!bounds.contains(s.center))continue
     const pt=map.latLngToContainerPoint(s.center)
     const width=labelMeasure.measureText(s.name).width/2+9
@@ -323,6 +494,7 @@ function drawHistory(){
     const empty=leg.avg==null
     if(empty && leg.key!==historyFocus && screen[0].distanceTo(screen.at(-1))<62)continue
     // Alternate label positions so the opposite direction has room too.
+    const w=detailed?47:empty?43:29,h=detailed?20:12
     let label
     for(const fraction of [.38,.62,.5,.25,.75,.12,.88]){
       const mid=Math.max(1,Math.floor(line.length*fraction))
@@ -331,10 +503,9 @@ function drawHistory(){
       const dir=p.subtract(q)
       const len=Math.hypot(dir.x,dir.y)
       if(!len)continue
-      const w=empty?43:29
-      const offset=(Math.abs(dir.y)*w+Math.abs(dir.x)*12)/len+8
+      const offset=(Math.abs(dir.y)*w+Math.abs(dir.x)*h)/len+8
       const pos=p.add(L.point(-dir.y,dir.x).multiplyBy(offset/len))
-      if(!reserve(pos,w,12))continue
+      if(!reserve(pos,w,h))continue
       label={dir,pos}
       break
     }
@@ -345,9 +516,12 @@ function drawHistory(){
     arrow.style.transform='rotate('+Math.atan2(dir.y,dir.x)+'rad)'
     tag.prepend(arrow)
     tag.style.color=deltaTextColor(leg.avg)
-    tag.title=leg.from+' → '+leg.to
+    const content=node('div','')
+    if(detailed)content.append(node('small','Travel time Δ'))
+    content.append(tag)
+    content.title=leg.from+' → '+leg.to+' · Mean travel time vs schedule · '+(empty?'No data':signed(leg.avg)+' min')
     const at=map.containerPointToLatLng(pos)
-    badge(at,tag,'history-value',[empty?40:26,11],()=>showHistoryLeg(leg,at))
+    badge(at,content,'history-value',[w-3,h-1],()=>showHistoryLeg(leg,at))
   }
 }
 
@@ -390,6 +564,15 @@ for(const button of $('#history-lines').children)button.onclick=()=>{
   historyLine=button.value
   for(const b of $('#history-lines').children)b.setAttribute('aria-pressed',String(b===button))
   historyFocus=null
+  rebuildHistory()
+}
+metricControl.onchange=()=>{
+  const travel=metricControl.value==='travel'
+  historyFocus=null
+  $('#history-key b').textContent=travel?'Time added between stops · min':
+    metricControl.value==='both'?'Track delays + station waits · min':'Mean wait vs schedule · min'
+  $('.history-scale span:first-child').textContent=travel?'Faster':'Shorter'
+  $('.history-scale span:nth-child(3)').textContent=travel?'Slower':'Longer'
   rebuildHistory()
 }
 rangeControl.onchange=()=>{

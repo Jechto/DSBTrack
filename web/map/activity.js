@@ -4,20 +4,24 @@
   const panel=document.querySelector('#activity')
   const timer=panel.querySelector('.odometer')
   const digits=[]
+  const extraMinutes=[]
+  function rollingDigit(){
+    const digit=document.createElement('span')
+    const face=document.createElement('b')
+    face.textContent='0'
+    const previous=document.createElement('b')
+    previous.setAttribute('aria-hidden','true')
+    digit.append(face,previous)
+    return digit
+  }
   for(const char of '00:00.000'){
     if(char!=='0'){
       timer.append(char)
       continue
     }
-    const digit=document.createElement('span')
     // Keep the frame still while the two faces roll through its window.
-    if(digits.length<4){
-      const face=document.createElement('b')
-      face.textContent='0'
-      const previous=document.createElement('b')
-      previous.setAttribute('aria-hidden','true')
-      digit.append(face,previous)
-    }else digit.textContent='0'
+    const digit=digits.length<4?rollingDigit():document.createElement('span')
+    if(digits.length>=4)digit.textContent='0'
     digits.push(digit)
     timer.append(digit)
   }
@@ -47,7 +51,14 @@
     const minutes=String(Math.floor(elapsed/60000)).padStart(2,'0')
     const seconds=String(Math.floor(elapsed/1000)%60).padStart(2,'0')
     const ms=String(elapsed%1000).padStart(3,'0')
-    const value=[minutes.slice(0,-1),minutes.at(-1),...seconds,...ms]
+    while(extraMinutes.length>minutes.length-2)extraMinutes.shift().remove()
+    while(extraMinutes.length<minutes.length-2){
+      const tile=rollingDigit()
+      timer.prepend(tile)
+      extraMinutes.unshift(tile)
+    }
+    for(let i=0;i<extraMinutes.length;i++)roll(extraMinutes[i],minutes[i],firstPaint)
+    const value=[...minutes.slice(-2),...seconds,...ms]
     for(let i=0;i<digits.length;i++){
       const digit=digits[i]
       if(i<4)roll(digit,value[i],firstPaint)

@@ -5,9 +5,9 @@
 <title>Track map · DSBTrack</title>
 <link rel="stylesheet" href="leaflet.css">
 <meta name="color-scheme" content="only light">
-<link rel="stylesheet" href="map.css?v=11">
+<link rel="stylesheet" href="map.css?v=12">
 <link rel="stylesheet" href="board.css?v=13">
-<link rel="stylesheet" href="history.css?v=5">
+<link rel="stylesheet" href="history.css?v=9">
 <div id="map" aria-label="Danish railway map"></div>
 <header>
   <a href="/" aria-label="DSBTrack home"><svg width="30" height="30" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#ed593c"/><path d="M10 6v20m12-20v6c0 6-12 5-12 12M22 26v-5" stroke="white" fill="none" stroke-width="3" stroke-linecap="round"/></svg>DSBTrack</a>
@@ -27,7 +27,11 @@
   </div>
 </div>
 <div id="history-controls" aria-label="Delay map filters" hidden>
-  <strong>Delay map</strong>
+  <select id="history-metric" aria-label="Delay measure">
+    <option value="both">Track + waits</option>
+    <option value="travel">Between stops</option>
+    <option value="wait">Station waits</option>
+  </select>
   <div id="history-lines" role="group" aria-label="Service">
     <button aria-pressed="true" value="ICL">ICL</button><button aria-pressed="false" value="IC">IC</button><button aria-pressed="false" value="RE">RE/RA</button><button aria-pressed="false" value="S">S-tog</button>
   </div>
@@ -41,8 +45,8 @@
   </div>
 </div>
 <div id="history-key" hidden>
-  <b>Time added between stops · min</b>
-  <div class="history-scale"><span>Faster</span><span>±0.5 min</span><span>Slower</span><span>No data</span></div>
+  <b>Track delays + station waits · min</b>
+  <div class="history-scale"><span>Shorter</span><span>±0.5 min</span><span>Longer</span><span>No data</span></div>
   <div id="history-summary" role="status"></div>
   <div id="history-span"></div>
 </div>
@@ -102,7 +106,7 @@
 </div>
 <div id="status" role="status">Loading railway map…</div>
 <script src="leaflet.js"></script><script src="map.js?v=13"></script>
-<script src="history-feed.js?v=4"></script><script src="route.js?v=8"></script><script src="links.js?v=5"></script><script src="traffic.js?v=6"></script><script src="departures.js?v=23"></script>
-<script src="history.js?v=14"></script>
-<script src="activity.js?v=4"></script>
+<script src="history-feed.js?v=5"></script><script src="route.js?v=8"></script><script src="links.js?v=5"></script><script src="traffic.js?v=6"></script><script src="departures.js?v=23"></script>
+<script src="history.js?v=19"></script>
+<script src="activity.js?v=5"></script>
 </html>
