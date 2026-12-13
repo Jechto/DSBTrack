@@ -4,11 +4,6 @@ const dayMinutes=1440
 const isoDate=day=>new Date(day*86400000).toISOString().slice(0,10)
 const hhmm=m=>[Math.floor(m/60),m%60].map(n=>String(n).padStart(2,'0')).join(':')
 
-function plannerReports(net,data){
-  if(!data?.delays || !Number.isFinite(data.updated) || Math.abs(Date.now()/1000-data.updated)>=90)return {}
-  return liveDelays(data,net.trips.filter(t=>historyDataset(t.line)==='787'),net.s)
-}
-
 // Compare against the planned final train, regardless of which fallback
 // the statistical model predicts. Look up its arrival before any final walk.
 function arrivalReference(s,stages,date,reports){

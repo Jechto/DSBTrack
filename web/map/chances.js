@@ -117,12 +117,13 @@ function summarize(delays){
   return {mean,spread:Math.sqrt(Math.max(0,second-mean*mean)),onTime}
 }
 
-function rideDistribution(s,sections,{run:{trip,shift},i,j,dep},ready){
+function rideDistribution(s,sections,{run:{trip,shift},i,j,dep,events={}},ready,onStep){
   const steps=[],missed=new Map()
   let delays=new Map([[0,1]]),chance=1
   function step(kind,k,stat,minute,scheduledMinutes){
-    delays=advance(delays,stat,kind,scheduledMinutes)
-    if(kind==='start' && ready){
+    const event=events[k+(kind==='track'?'a':'d')]
+    delays=event?new Map([[event.delay,1]]):advance(delays,stat,kind,scheduledMinutes)
+    if(k===i && kind!=='track' && ready){
       // A late train may rescue a connection. Only propagate departures
       // the passenger could board, preserving the delay of each one.
       const caught=new Map()
@@ -142,12 +143,21 @@ function rideDistribution(s,sections,{run:{trip,shift},i,j,dep},ready){
       }
     }
     const id=trip.calls[k][0]
+    if(onStep)onStep(k,kind,delays,stat.n,event)
     steps.push({kind,station:s.stationNames[id]||s.locations[id][0],time:minute+shift,
-      n:stat.n,delta:stat.mean,sd:Math.sqrt(stat.variance),...summarize(delays)})
+      event,n:stat.n,delta:stat.mean,sd:Math.sqrt(stat.variance),...summarize(delays)})
   }
-  for(let k=i;k<j;k++){
+  // For a train already running, propagate from its last known event
+  // before boarding. Never apply the historical start delay a second time.
+  let start=i
+  for(let k=i;k>=0;k--){
+    if(events[k+'d'] || events[k+'a']){start=k;break}
+  }
+  const startsAtArrival=events[start+'a'] && !events[start+'d']
+  if(startsAtArrival)step('track',start,emptyStat(),trip.calls[start][1],0)
+  for(let k=start;k<j;k++){
     const stats=sections.get(sectionKey(s,trip,k))
-    const kind=k===i?'start':'wait'
+    const kind=k===start && !startsAtArrival?'start':'wait'
     const [,arrival,departure]=trip.calls[k]
     step(kind,k,stats?.[kind]??emptyStat(),departure,kind==='wait'?departure-arrival:0)
     const next=trip.calls[k+1][1]
@@ -156,7 +166,20 @@ function rideDistribution(s,sections,{run:{trip,shift},i,j,dep},ready){
   return {steps,delays,chance,missed}
 }
 
-function distribution(s,sections,stages){
+// Keep per-stop histograms out of ordinary route searches.
+function stopDistributions(s,sections,trip){
+  const stops=trip.calls.map(()=>({}))
+  const ride={run:{trip,shift:0},i:0,j:stops.length-1,events:trip.events}
+  rideDistribution(s,sections,ride,null,(i,kind,delays,n,event)=>{
+    const minutes=new Map()
+    for(const [delay,p] of delays)addMass(minutes,Math.ceil(delay-1e-9),p)
+    const bins=[...minutes].sort(([a],[b])=>a-b)
+    stops[i][kind==='track'?'arrival':'departure']={bins,n,event}
+  })
+  return stops
+}
+
+function distribution(s,sections,stages,feed,date){
   let ready
   const graph=stages.map(({from,to,access,change,rides},index)=>{
     const arrivals=new Map(),edges=[],transfer=new Map()
@@ -171,7 +194,9 @@ function distribution(s,sections,stages){
     }
     for(const ride of rides){
       const {dep,arr,run:{trip}}=ride
-      const {steps,delays,chance,missed}=rideDistribution(s,sections,ride,ready)
+      const events=feed?trainEvents(s,trip.calls,liveNumber(trip.line,trip.number,trip.path),
+        civilDay(date)*dayMinutes+ride.run.shift,feed):{}
+      const {steps,delays,chance,missed}=rideDistribution(s,sections,{...ride,events},ready)
       if(ready)for(const [time,mass] of ready){
         assign(time,edges.length,Math.max(0,mass-(missed.get(time)||0)))
       }

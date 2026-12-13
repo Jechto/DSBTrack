@@ -31,6 +31,21 @@ func TestDelayIndex(t *testing.T) {
 	}
 	now := time.Date(2026, 12, 12, 15, 12, 0, 0, time.UTC)
 	merge(xmlBody)
+	actuals := make(delayIndex)
+	recorded := strings.ReplaceAll(xmlBody, "ExpectedDepartureTime>2026-12-12T16:23", "ActualDepartureTime>2026-12-12T16:21")
+	recorded = strings.ReplaceAll(recorded, "</ExpectedDepartureTime>", "</ActualDepartureTime>")
+	for _, body := range []string{recorded, strings.ReplaceAll(xmlBody, "15:10:23", "15:11:23")} {
+		if _, err := actuals.merge("785", []byte(body), zone); err != nil {
+			t.Fatal(err)
+		}
+	}
+	observed := actuals.snapshot(now).Actual
+	if v, ok := observed["2348/8600223/2026-12-12T16:21/d"]; !ok || v != 0 || len(observed) != 1 {
+		t.Fatalf("expected only the recorded on-time departure, got %v", observed)
+	}
+	if len(actuals.snapshot(now.Add(7*time.Hour)).Actual) != 0 {
+		t.Fatal("expired observation")
+	}
 	regional := make(delayIndex)
 	for _, src := range []struct{ id, op, product, line string }{
 		{"785", "DSB", "004", "RE"},

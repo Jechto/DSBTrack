@@ -9,20 +9,27 @@ async function init(){
     .then(r=>r.ok?r.json():null).then(feed=>sectionStats(net,feed)).catch(()=>new Map())
   postMessage({names:[...net.transfers.keys()].sort((a,b)=>a.localeCompare(b,'da')),first:s.first,last:s.last})
 }
-init().catch(()=>postMessage({error:'Could not load the timetable. Reload to try again.'}))
-onmessage=async({data:{date,start,from,to}})=>{
+const loaded=init().catch(()=>postMessage({error:'Could not load the timetable. Reload to try again.'}))
+onmessage=async({data:{date,start,from,to,stopTrips,request}})=>{
   try{
+    if(stopTrips){
+      await loaded
+      const sections=await history
+      if(!sections || (!sections.size && !stopTrips.some(t=>Object.keys(t.events).length)))throw Error('Delay history unavailable')
+      postMessage({request,profiles:stopTrips.map(trip=>stopDistributions(net.s,sections,trip))})
+      return
+    }
     const live=fetch('delays.json',{cache:'no-store',signal:AbortSignal.timeout(3000)})
-      .then(r=>r.ok?r.json():null).then(data=>plannerReports(net,data)).catch(()=>({}))
+      .then(r=>r.ok?r.json():null).then(data=>eventFeed(data,net.trips.filter(t=>historyDataset(t.line)==='787'),net.s)).catch(()=>null)
     const table=timetable(net,date,start)
     const plans=routes(net,table,from,to).map(plan=>connections(net,table,plan))
-    const [sections,reports]=await Promise.all([history,live])
+    const [sections,feed]=await Promise.all([history,live])
     postMessage({plans:plans.map(stages=>({
-      ...distribution(net.s,sections,stages),
-      reference:arrivalReference(net.s,stages,date,reports)
+      ...distribution(net.s,sections,stages,feed,date),
+      reference:arrivalReference(net.s,stages,date,feed?.delays??{})
     })),history:sections.size>0})
   }catch(error){
     console.error(error)
-    postMessage({error:'Could not calculate this trip. Try another departure.'})
+    postMessage({request,error:'Could not calculate this trip. Try another departure.'})
   }
 }

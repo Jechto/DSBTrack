@@ -151,3 +151,39 @@ section em,.trip-label em{font-style:normal;font-weight:850;color:#c01624}
 #clear-service[hidden]{display:none}
 #clear-service{margin-top:4px;height:30px;font:750 11px system-ui;background:#087479;color:white;padding:0}
 [data-line="Bus"]{background:#e87800;color:#112c38}
+
+#stop-toggle{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:650;color:#076e70;background:#edf6f5;padding:8px 10px;margin:9px 0 3px;width:100%}
+#stop-toggle:before{content:'›';font-size:19px;line-height:1}
+#stop-toggle[aria-expanded=true]:before{transform:rotate(90deg)}
+#stop-key{font-size:12px;line-height:1.55;color:#49616a;padding:5px 0}
+#stop-key span{display:inline-flex;align-items:center;gap:5px;margin-right:14px}
+#stop-key span:before{content:'';width:9px;height:9px;background:#087479;border-radius:2px}
+#stop-key span+span:before{background:#d85b30}
+.stop-chart{display:none}
+.expanded .stop-chart{display:grid;grid-template-columns:1fr auto;align-items:end;gap:3px;font-size:11px;text-align:left;font-weight:500;color:#254650}
+.stop-chart strong{color:#076e70}
+.expanded .stop-chart.known{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.stop-bars{grid-column:1/-1;display:flex;height:30px;border-bottom:1px solid #c8d9db}
+.stop-bars span{flex:1;display:flex;align-items:end;padding-right:1px}
+.stop-bars span:before{content:'';width:100%;height:var(--height);background:#d85b30}
+.stop-bars span:first-child:before{background:#087479}
+.stop-bars span:hover{background:#122d3914}
+.stop-bars span:hover:before{background:#122d39}
+@media(min-width:851px){
+  section:has(#journey.expanded:not([hidden])){width:min(780px,76vw)}
+  #journey.expanded .trip-row{grid-template-columns:minmax(0,1.3fr) 68px 68px 1fr 1fr;column-gap:12px}
+  .expanded .trip-head:before,.expanded .trip-head:after{font-weight:650;text-align:left;color:#122d39;order:1}
+  .expanded .trip-head:before{content:'Arrival distribution'}
+  .expanded .trip-head:after{content:'Departure distribution'}
+}
+@media(max-width:850px){
+  section:has(#journey:not([hidden]).expanded){max-height:68dvh}
+  #journey.expanded #calls{max-height:35dvh}
+  #journey.expanded button.trip-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 12px;padding:8px 3px;border-bottom:1px solid #e1eaeb}
+  .expanded .trip-row>:first-child{grid-column:1/-1}
+  .expanded .trip-head span{display:none}
+  .expanded time{text-align:left}
+  .expanded time:before{content:'Arrival · '}
+  .expanded time+time:before{content:'Depart · '}
+  #stop-toggle{margin:4px 0;padding:5px 8px}
+}

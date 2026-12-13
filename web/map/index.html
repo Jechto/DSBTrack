@@ -6,7 +6,7 @@
 <link rel="stylesheet" href="leaflet.css">
 <meta name="color-scheme" content="only light">
 <link rel="stylesheet" href="map.css?v=13">
-<link rel="stylesheet" href="board.css?v=13">
+<link rel="stylesheet" href="board.css?v=15">
 <link rel="stylesheet" href="history.css?v=10">
 <div id="map" aria-label="Danish railway map"></div>
 <header>
@@ -112,6 +112,8 @@
   <h2 id="trip-title"></h2>
   <div id="trip-progress" title="Based on route distance and stop times adjusted for reported delays"></div>
   <div id="trip-links"></div>
+  <button id="stop-toggle" aria-expanded="false" aria-controls="calls stop-key">Arrival &amp; departure distributions</button>
+  <div id="stop-key" hidden role="status"></div>
   <div class="trip-row trip-head"><strong id="trip-date"></strong><span>Arrival</span><span>Depart</span></div>
   <div id="calls" aria-label="Scheduled stops"></div>
 </div></section>
@@ -121,7 +123,8 @@
 </div>
 <div id="status" role="status">Loading railway map…</div>
 <script src="leaflet.js"></script><script src="map.js?v=13"></script>
-<script src="history-feed.js?v=5"></script><script src="route.js?v=8"></script><script src="links.js?v=5"></script><script src="traffic.js?v=6"></script><script src="departures.js?v=23"></script>
+<script src="history-feed.js?v=6"></script><script src="route.js?v=8"></script><script src="links.js?v=5"></script><script src="traffic.js?v=6"></script><script src="departures.js?v=25"></script>
+<script src="stop-charts.js?v=5"></script>
 <script src="history.js?v=22"></script>
 <script src="activity.js?v=5"></script>
 </html>

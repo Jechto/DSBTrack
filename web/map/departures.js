@@ -14,7 +14,7 @@ const clockDate=$('#date'),clockTime=$('#time'),slider=$('#slider'),board=$('#de
 let schedule,firstDay,lastDay,chosen,following=true,cacheKey,rows=[],cursor=0
 let state='Loading departures…'
 let classifiedDay
-let reports={}
+let reports={},stopFeed
 const reportedNumbers=new Map()
 function delay(number,id,at,kind){
   if(!number || at==null)return 0
@@ -32,17 +32,22 @@ function setTime(el,text,minutes){
   }
 }
 async function refreshDelays(){
-  let next={}
+  let feed=null
   try{
     const response=await fetch('delays.json',{cache:'no-store',signal:AbortSignal.timeout(10000)})
     if(response.ok){
       const data=await response.json()
       if(Math.abs(Date.now()/1000-data.updated)<90 && data.delays && schedule){
-        next=liveDelays(data,[...trafficIndex.values()].filter(t=>historyDataset(t.line)==='787'),schedule)
+        feed=eventFeed(data,[...trafficIndex.values()].filter(t=>historyDataset(t.line)==='787'),schedule)
       }
     }
   }catch{ /* Static previews and offline maps retain the timetable. */ }
-  if(JSON.stringify(next)===JSON.stringify(reports))return
+  stopFeed=feed
+  const next=feed?.delays??{}
+  if(JSON.stringify(next)===JSON.stringify(reports)){
+    if(journey && !stopKey.hidden)requestStopCharts()
+    return
+  }
   reports=next
   reportedNumbers.clear()
   movementCache.clear()
@@ -55,6 +60,7 @@ async function refreshDelays(){
   cacheKey=null
   if(journey){
     if(refreshJourneyTimes())draw()
+    if(!stopKey.hidden)requestStopCharts()
   }else if(current && schedule){
     const scroll=board.scrollTop
     renderBoard()
@@ -266,6 +272,7 @@ document.addEventListener('stationchange',renderBoard)
 update(now(),true)
 setInterval(()=>{
   const minute=now()
+  refreshChartWindow()
   if(following && chosen!==minute && ![clockDate,clockTime].includes(document.activeElement)){
     const scroll=board.scrollTop
     update(minute,true)
@@ -391,7 +398,7 @@ function showLinks(path,midnight,stops,stamp){
     const jump=node('button','View '+service+' stops ↓')
     jump.className='link-jump'
     panel.append(jump)
-    linked.push({route,calls,stops:otherStops,progress,endpoint,service,index,detail,jump,otherIndex,
+    linked.push({route,calls,line:other.line,stops:otherStops,progress,endpoint,service,index,detail,jump,otherIndex,
       el:summary,liveID:liveNumber(other.line,other.number,other.path),call:calls[otherIndex],outgoing:onward || otherIndex===0})
   }
   return linked
@@ -406,7 +413,7 @@ function journeyStops(calls){
 }
 
 const stamp=m=>m==null?'—':hhmm((m%dayMinutes+dayMinutes)%dayMinutes)+
-  (m>=dayMinutes?' +'+Math.floor(m/dayMinutes):m<0?' −1':'')
+  (m>=dayMinutes?' +'+Math.floor(m/dayMinutes)+'d':m<0?' −1d':'')
 function refreshJourneyTimes(){
   const {linked,midnight}=journey
   let changed=false
@@ -447,6 +454,8 @@ function openJourney({at,path,index,line,number},badge,destination,row){
   $('section').hidden=false
   $('#station-board').hidden=true
   $('#journey').hidden=false
+  journey.line=line
+  resetStopCharts()
   $('#back').textContent=row?'‹ '+current.name+' departures':'‹ Back to map'
   $('#trip-title').replaceChildren(badge.cloneNode(true),node('span',destination))
   const list=$('#calls')

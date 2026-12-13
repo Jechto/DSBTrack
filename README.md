@@ -45,6 +45,18 @@ internal activity network. Grafana continues to track every completed message.
 
 ### Trip planner
 
+On the normal map, select a train or scheduled departure and expand
+**Arrival & departure distributions**. Upcoming arrivals and departures show
+the median time, 95th percentile and on-time probability. Past events use
+times labelled Scheduled, Estimated or Recorded. Scheduled means no
+report is available for that event. The cutoff uses the
+current Copenhagen time and accounts for reported delays.
+Hover over a bar for its time range and probability. Recorded arrivals and
+departures reset the delay and its uncertainty. The charts update with the
+live feed and apply historical changes only to the remaining intervals.
+Older feeds mix forecasts and observations, so elapsed reports from those
+feeds are labelled as estimates.
+
 **Plan trip** opens `/map/plan.html` in a new tab. Search by station and
 Copenhagen departure time. The planner searches 12 hours ahead with up to
 three changes. It allows three minutes to change trains plus one minute per
@@ -64,8 +76,9 @@ later departures within three hours between the same stops. Each run takes
 at least the shortest observed duration. Early arrivals are limited to
 observations following an on-time departure from the preceding stop.
 Unresolved journeys count against the arrival percentiles. Missing estimates
-are marked and use zero minutes. This model excludes cancellations and live
-updates. Run `node ops/check-planner.cjs` to check routing and probabilities.
+are marked and use zero minutes. The planner uses the latest available train
+reports at search time, including stops before boarding. Cancellations are
+excluded. Run `node ops/check-planner.cjs` to check routing and probabilities.
 
 ### Delay map
 

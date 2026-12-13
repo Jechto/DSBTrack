@@ -82,7 +82,12 @@ function breakdown(steps){
     const title={start:'Depart',wait:'After wait at',track:'Arrive at'}[step.kind]
     const item=node('div','','step')
     item.append(node('b',time(step.time)+' · '+title+' '+step.station),
-      node('strong',percent(step.onTime)+' on time'))
+      node('strong',step.event?time(step.time+step.event.delay):percent(step.onTime)+' on time'))
+    if(step.event){
+      item.append(node('small',step.event.source==='Recorded'?'Recorded time':'Estimated from the latest report'))
+      details.append(item)
+      continue
+    }
     const source={start:'Departure',wait:'Wait',track:'Track'}[step.kind]
     item.append(step.n?node('small','Historical '+source.toLowerCase()+' '+minutes(step.delta)+' min · SD '+step.sd.toFixed(1)+' · '+step.n+' report'+(step.n===1?' (SD assumed 0)':'s')):
       node('small','No '+source.toLowerCase()+' estimate. Assumed 0 min.','note'))
@@ -183,7 +188,7 @@ function connectionsView(stage,station){
     row.onmouseleave=row.onblur=()=>highlight(null)
     const list=i<palette.length?rows:later
     list.append(details)
-    const missing=edge.steps.filter(s=>!s.n).length
+    const missing=edge.steps.filter(s=>!s.n && !s.event).length
     if(missing)list.append(node('small',missing+' missing estimate'+(missing===1?'':'s')+' · assumed 0 min each','note'))
   }
   if(extra || lost>1e-8){
@@ -289,7 +294,7 @@ function show({graph,times,scheduled,onTime,reference},button){
       const line=node('div','','firstTrain')
       line.append(trainLabel(first.line),node('span',time(first.dep)+' → '+time(first.arr)))
       branches.append(line,breakdown(first.steps))
-      const missing=first.steps.filter(s=>!s.n).length
+      const missing=first.steps.filter(s=>!s.n && !s.event).length
       if(missing)branches.append(node('small',missing+' missing estimate'+(missing===1?'':'s')+' · assumed 0 min each','note'))
     }
     path.append(branches,node('h3',g.to))
@@ -348,7 +353,8 @@ worker.onmessage=({data})=>{
     statusText.textContent='No trip found within 12 hours and three changes. Try a different time or date.'
     return
   }
-  statusText.textContent=data.history?'Estimates from delay history · Select a departure':'Delay history unavailable. All delays assumed to be 0 min. Percentages reflect the timetable only.'
+  const live=data.plans.some(p=>p.graph.some(g=>g.edges.some(e=>e.steps.some(s=>s.event))))
+  statusText.textContent=(live?'Latest reports · ':'')+(data.history?'Estimates from delay history · Select a departure':'Delay history unavailable. Unreported changes assumed to be 0 min.')
   for(const plan of data.plans){
     const first=plan.graph[0],last=plan.graph.at(-1),n=plan.graph.length-1
     const button=node('button',time(first.edges[0].dep-(first.access?.minutes||0))+' → '+time(last.edges[0].arr+(last.change?.minutes||0)))

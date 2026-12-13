@@ -51,6 +51,7 @@ type delayReport struct {
 	reported time.Time
 	expiry   time.Time
 	minutes  int64
+	actual   bool
 	nt       *ntCall
 }
 
@@ -64,6 +65,7 @@ type ntCall struct {
 type liveSnapshot struct {
 	Updated int64                          `json:"updated"`
 	Delays  map[string]int64               `json:"delays"`
+	Actual  map[string]int64               `json:"actual"`
 	NT      map[string]map[string][][4]int `json:"nt,omitempty"`
 }
 
@@ -110,6 +112,9 @@ func (index delayIndex) merge(dataset string, body []byte, zone *time.Location) 
 				if previous.reported.After(trip.Reported) {
 					return
 				}
+				if previous.actual && actual.IsZero() && !trip.Cancelled && !call.Cancelled {
+					return
+				}
 				expiry := trip.Reported.Add(20 * time.Minute)
 				if i >= len(trip.Estimated) || !actual.IsZero() {
 					expiry = trip.Reported.Add(6 * time.Hour)
@@ -121,6 +126,7 @@ func (index delayIndex) merge(dataset string, body []byte, zone *time.Location) 
 				if !trip.Cancelled && !call.Cancelled && !call.Extra && !expected.IsZero() &&
 					(!actual.IsZero() || (!trip.Inaccurate && !call.Inaccurate)) {
 					report.minutes = expected.Unix()/60 - aimed.Unix()/60
+					report.actual = !actual.IsZero()
 					if dataset == "787" {
 						report.nt = &ntCall{day: trip.ServiceDay, train: number, stop: stop, minute: serviceMinute(aimed.In(zone), day)}
 						if kind == "d" {
@@ -143,11 +149,16 @@ func (index delayIndex) merge(dataset string, body []byte, zone *time.Location) 
 }
 
 func (index delayIndex) snapshot(now time.Time) liveSnapshot {
-	out := liveSnapshot{Updated: now.Unix(), Delays: make(map[string]int64), NT: make(map[string]map[string][][4]int)}
+	out := liveSnapshot{Updated: now.Unix(), Delays: make(map[string]int64), Actual: make(map[string]int64), NT: make(map[string]map[string][][4]int)}
 	for key, report := range index {
 		if !now.Before(report.expiry) {
 			delete(index, key)
-		} else if call := report.nt; call != nil {
+			continue
+		}
+		if report.actual {
+			out.Actual[key] = report.minutes
+		}
+		if call := report.nt; call != nil {
 			if out.NT[call.day] == nil {
 				out.NT[call.day] = make(map[string][][4]int)
 			}

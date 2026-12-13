@@ -25,9 +25,11 @@ assert.equal(plans.length,1)
 assert.equal(plans[0][0].change.minutes,5)
 assert.equal(plans[0][1].rides[0].dep,1443)
 const updates={'801:11/4/2026-12-02T00:20/a':6,'801:11/4/2026-12-02T00:20/d':9}
-const fresh=plannerReports(net,{updated:Date.now()/1000,delays:updates})
+const fresh=eventFeed({updated:Date.now()/1000,delays:updates},[],s).delays
 assert.deepEqual(arrivalReference(s,plans[0],s.first,fresh),{time:1466,delay:6,walk:0,source:'DSB S-tog'})
-const stale=plannerReports(net,{updated:Date.now()/1000-120,delays:updates})
+const expired=eventFeed({updated:Date.now()/1000-120,delays:updates},[],s)
+assert.equal(expired,null)
+const stale=expired?.delays??{}
 assert.deepEqual(arrivalReference(s,plans[0],s.first,stale),{time:1460,delay:0,walk:0,source:'Rejseplanen'})
 const withWalk=[{...plans[0][1],change:{minutes:5}}]
 assert.equal(arrivalReference(s,withWalk,s.first,fresh).time,1471)
@@ -116,6 +118,38 @@ const held=new Map([
   ['IC/2/4',{wait:zero,track:zero}]
 ])
 const through=distribution(direct,held,[{rides:[route]}])
+const profile=stopDistributions(direct,held,route.run.trip)
+// A newer departure replaces both the upstream delay and its uncertainty.
+const actual={'10/1/2026-12-01T23:40/d':15,'10/2/2026-12-01T23:58/d':20,
+  '10/4/2026-12-02T00:30/a':22}
+const midnight=civilDay(direct.first)*1440
+const feed={actual,minute:midnight+1460,delays:{'10/2/2026-12-01T23:58/a':21}}
+const events=trainEvents(direct,direct.paths[0],'10',midnight,feed)
+assert.deepEqual(events,{'0d':{delay:15,source:'Recorded'},'1d':{delay:20,source:'Recorded'}})
+const known=new Map([['IC/1/2',{start:uncertain,track:{...zero,mean:6}}],
+  ['IC/2/4',{wait:zero,track:{...zero,mean:2}}]])
+const liveProfile=stopDistributions(direct,known,{...route.run.trip,events})
+assert.deepEqual(liveProfile.flatMap(stop=>Object.values(stop).map(e=>e.bins)),[[[15,1]],[[21,1]],[[20,1]],[[22,1]]])
+assert.equal(distribution(direct,known,[{rides:[route]}],feed,direct.first).times[0].time,1492)
+const upstream=rideDistribution(direct,stats,{...route,i:1,events:{'0d':events['0d']}})
+assert.equal(upstream.steps[0].mean,15)
+assert.ok(upstream.steps[1].spread>0)
+const reset=trainEvents(direct,direct.paths[0],'10',midnight,{...feed,actual:{...actual,'10/2/2026-12-01T23:58/d':0}})
+assert.deepEqual(stopDistributions(direct,known,{...route.run.trip,events:reset})[2].arrival.bins,[[2,1]])
+assert.equal(trainEvents(direct,direct.paths[0],'10',midnight,{...feed,minute:midnight+1492})['2a'].delay,22)
+assert.equal(trainEvents(direct,direct.paths[0],'10',midnight,{...feed,actual:null})['1a'].source,'Reported')
+assert.equal(profile.length,3)
+assert.equal(profile[0].arrival,undefined)
+assert.equal(profile[2].departure,undefined)
+assert.deepEqual(profile[1].arrival.bins,[[-4,1]])
+assert.deepEqual(profile[1].departure.bins,[[0,1]])
+assert.equal(profile[1].departure.n,0)
+const estimated=stopDistributions(direct,stats,route.run.trip)
+for(const stop of estimated){
+  for(const event of Object.values(stop))near(event.bins.reduce((sum,[,p])=>sum+p,0),1)
+  if(stop.departure)assert.ok(stop.departure.bins.every(([minute])=>minute>=0))
+}
+near(estimated.at(-1).arrival.bins.filter(([m])=>m<=0).reduce((sum,[,p])=>sum+p,0),result.onTime)
 assert.deepEqual(through.graph[0].edges[0].steps.map(step=>step.mean),[0,-4,0,0])
 assert.equal(through.times[0].time,1470)
 // A passenger ready at the scheduled minute catches every departure.

@@ -16,7 +16,7 @@ function liveNumber(line,number,path){
   return dataset==='785'?number:dataset+':'+number
 }
 
-function liveDelays(data,trips,schedule){
+function liveDelays(data,trips,schedule,actual){
   const result={...data.delays}
   for(const [date,patterns] of Object.entries(data.nt||{})){
     const day=civilDay(date),offset=day-civilDay(schedule.first)
@@ -26,14 +26,45 @@ function liveDelays(data,trips,schedule){
       for(const [stop,minute,kind,delay] of patterns[match.key]){
         const planned=match.calls.get(stop)[kind]
         const late=delay+minute-planned
-        if(late<=0)continue
         const dateTime=isoDate(day+Math.floor(planned/dayMinutes))+'T'+hhmm(planned%dayMinutes)
         const key=liveNumber(trip.line,trip.number,trip.path)+'/'+stop+'/'+dateTime+'/'+(kind?'d':'a')
-        result[key]=late
+        if(late>0)result[key]=late
+        if(actual){
+          const source='787:'+date+':'+match.key+'/'+stop+'/'+isoDate(day+Math.floor(minute/dayMinutes))+'T'+hhmm(minute%dayMinutes)+'/'+(kind?'d':'a')
+          if(Number.isInteger(actual[source]))actual[key]=late
+        }
       }
     }
   }
   return result
+}
+
+// Older snapshots only carry positive delays, including predictions. Use
+// elapsed reports as estimates only when the recorded-event field is absent.
+function trainEvents(s,calls,number,midnight,feed){
+  const events={}
+  if(!number || !feed)return events
+  for(let i=0;i<calls.length;i++){
+    const [id,a,d]=calls[i]
+    for(const [kind,m] of [['a',a],['d',d]]){
+      if(m==null || (kind==='a'?i===0:i===calls.length-1))continue
+      const at=midnight+m
+      const key=number+'/'+s.locations[id][3]+'/'+isoDate(Math.floor(at/dayMinutes))+'T'+hhmm(at%dayMinutes)+'/'+kind
+      const delay=(feed.actual??feed.delays)[key]
+      if(!Number.isInteger(delay) || at+delay>feed.minute)continue
+      events[i+kind]={delay:kind==='d'?Math.max(0,delay):delay,source:feed.actual?'Recorded':'Reported'}
+    }
+  }
+  return events
+}
+
+function eventFeed(data,trips,s){
+  if(!data?.delays || !Number.isFinite(data.updated) || Math.abs(Date.now()/1000-data.updated)>=90)return null
+  const actual=data.actual?{...data.actual}:null
+  const delays=liveDelays(data,trips,s,actual)
+  const [date,time]=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Copenhagen',dateStyle:'short',timeStyle:'short'}).format(data.updated*1000).split(' ')
+  const minute=civilDay(date)*dayMinutes+Number(time.slice(0,2))*60+Number(time.slice(3))
+  return {actual,delays,minute}
 }
 
 // NT's service numbers changed independently of the GTFS timetable. Match a
