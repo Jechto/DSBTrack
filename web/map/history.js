@@ -3,7 +3,7 @@
 const historyStations=new Set(), historyShapes=new Map()
 const rangeControl=$('#history-range'),fromDate=$('#history-from'),toDate=$('#history-to')
 const historySummary=$('#history-summary')
-const historyPopup=L.popup({className:'history-popup',offset:[0,-10],maxWidth:270})
+const historyPopup=L.popup({className:'history-popup',offset:[0,-10],maxWidth:310})
 historyPopup.on('remove',()=>{
   historyFocus=null
   requestAnimationFrame(()=>{if(historyMode && !historyFocus)draw()})
@@ -147,46 +147,94 @@ function rebuildHistory(){
 function showHistoryLeg(leg,at){
   historyFocus=leg.key
   historyPopup.options.autoPanPaddingTopLeft=L.point(12,$('#history-controls').getBoundingClientRect().bottom+10)
-  historyPopup.options.autoPanPaddingBottomRight=L.point(innerWidth<380?10:73,24)
+  historyPopup.options.autoPanPaddingBottomRight=L.point(innerWidth<440?10:73,24)
   historyPopup.setLatLng(at).setContent(historyDetails(leg)).openOn(map)
   draw()
+}
+
+// Reports use whole minutes. Keep zero separate so a bin never mixes
+// time gained with time lost, even when a long delay widens the range.
+function historyHistogram(sorted){
+  const left=Math.max(0,-sorted[0]),right=Math.max(0,sorted.at(-1))
+  let step=1
+  const size=()=>Math.ceil(left/step)+1+Math.ceil(right/step)
+  if(size()>9){
+    step=Math.ceil((left+right)/5)
+    while(size()>6)step++
+  }
+  const first=-Math.ceil(left/step)
+  const counts=Array(size()).fill(0)
+  for(const v of sorted)counts[Math.sign(v)*Math.ceil(Math.abs(v)/step)-first]++
+  const chart=node('div','')
+  chart.className='history-chart'
+  chart.setAttribute('role','img')
+  const peak=Math.max(...counts),labels=[]
+  const sign=v=>v>0?'+'+v:v<0?'−'+Math.abs(v):'0'
+  counts.forEach((count,i)=>{
+    const bin=first+i
+    const near=bin===0?0:(Math.abs(bin)-1)*step+1
+    const far=Math.abs(bin)*step
+    const label=near===far?sign(bin):bin<0?sign(-far)+'…'+sign(-near):sign(near)+'–'+far
+    const column=node('div','')
+    column.title=label+' min · '+count+(count===1?' train':' trains')
+    labels.push(column.title)
+    const bar=node('i','')
+    bar.style.background=historyColor(bin)
+    column.style.setProperty('--height',(count?Math.max(2,52*count/peak):0)+'px')
+    column.append(node('strong',count||''),bar,node('span',label))
+    chart.append(column)
+  })
+  chart.setAttribute('aria-label',labels.join(', '))
+  return chart
 }
 
 function historyDetails(leg){
   const historyDetail=node('div','')
   historyDetail.id='history-detail'
   const n=leg.values.length
-  historyDetail.append(node('small',(historyLine==='RE'?'RE/RA':historyLine)+' · TIME ADDED'),node('b',leg.from+' → '+leg.to))
-  function stat(label,value,delta){
+  historyDetail.append(node('small',(historyLine==='RE'?'RE/RA':historyLine)+' · DELAY HISTORY'),node('b',leg.from+' → '+leg.to))
+  function stat(label,value,delta,kind){
     const row=node('div',label)
     row.className='history-stat'
+    if(kind)row.classList.add(kind)
     const result=node('strong',value)
     if(delta!=null)result.style.color=deltaTextColor(delta)
     row.append(result)
     historyDetail.append(row)
   }
+  stat('Scheduled trains',leg.scheduled,null,'history-total')
+  stat('Included with both times',n,null,'history-included')
+  if(leg.forecasts){
+    stat('Both times recorded',n-leg.forecasts,null,'history-sub')
+    stat('Estimated departure or arrival',leg.forecasts,null,'history-sub')
+  }
+  if(leg.missing)stat('Missing departure or arrival time',leg.missing)
+  if(leg.excluded)stat('Cancelled or flagged',leg.excluded)
+  if(leg.invalid)stat('Invalid travel time',leg.invalid)
+  if(leg.outside.size)stat('Outside feed coverage · '+[...leg.outside].join(', '),leg.scheduled-leg.planned)
+  if(leg.preview)historyDetail.append(node('div',leg.preview+' included via Transitous preview'))
+  if(leg.adjusted)historyDetail.append(node('div',leg.adjusted+' included via NT timetable matching'))
   if(n){
     const sorted=leg.values.slice().sort((a,b)=>a-b)
     const median=(sorted[Math.floor((n-1)/2)]+sorted[Math.floor(n/2)])/2
     const sd=n>1?Math.sqrt(sorted.reduce((sum,v)=>sum+(v-leg.avg)**2,0)/(n-1)):null
+    const title=node('div','Net delay per train (min)')
+    title.className='history-chart-title'
+    title.append(node('span',n+(n===1?' train':' trains')))
+    historyDetail.append(title,node('div','Arrival delay − departure delay'),historyHistogram(sorted))
     stat('Mean',signed(leg.avg)+' min',leg.avg)
     stat('Median',signed(median)+' min',median)
     stat('Standard deviation',sd==null?'Need 2 runs':sd.toFixed(2)+' min')
-  }else historyDetail.append(node('div','No usable time reports'))
-  historyDetail.append(node('div',n+' of '+leg.scheduled+' scheduled runs included'))
-  if(leg.forecasts)stat('Runs using forecasts',leg.forecasts)
-  if(leg.preview)stat('Transitous preview',leg.preview)
-  if(leg.adjusted)stat('NT timetable matches',leg.adjusted)
-  if(leg.excluded)stat('Cancelled or flagged',leg.excluded)
-  if(leg.invalid)stat('Invalid duration',leg.invalid)
-  if(leg.missing)stat('Missing time reports',leg.missing)
-  if(leg.outside.size)historyDetail.append(node('div',
-    (leg.scheduled-leg.planned)+' outside feed coverage · '+[...leg.outside].join(', ')))
+  }else historyDetail.append(node('div','No net delay to calculate.'))
   const reverse=historyLegs.find(l=>l.from===leg.to && l.to===leg.from)
   if(reverse){
     const swap=node('button','⇄ Reverse direction · '+(reverse.avg==null?'No data':signed(reverse.avg)+' min'))
     swap.className='history-reverse'
-    swap.onclick=()=>showHistoryLeg(reverse,historyPopup.getLatLng())
+    swap.onclick=event=>{
+      // Replacing the button detaches it before Leaflet checks the click target.
+      event.stopPropagation()
+      showHistoryLeg(reverse,historyPopup.getLatLng())
+    }
     historyDetail.append(swap)
   }
   return historyDetail

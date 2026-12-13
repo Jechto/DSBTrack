@@ -21,13 +21,28 @@
 #history-span{font-size:12px;color:#506874}
 .history-popup .leaflet-popup-content{margin:14px 18px}
 .history-popup .leaflet-popup-content-wrapper{border-radius:14px}
-#history-detail{width:min(235px,calc(100vw - 72px));font:13px/1.5 system-ui;color:#526a73}
+#history-detail{width:min(300px,calc(100vw - 72px));max-height:calc(100dvh - 220px);overflow:auto;font:13px/1.45 system-ui;color:#526a73}
 #history-detail b{display:block;color:#122d39;font-size:16px;margin:3px 0 10px}
 .history-stat{display:flex;justify-content:space-between;margin:4px 0}
 .history-stat strong{font-variant-numeric:tabular-nums;color:#122d39}
-#history-detail .history-stat+div:not(.history-stat){border-top:1px solid #dbe5e7;padding-top:8px;margin-top:10px}
+.history-total,.history-chart-title{font-weight:700;color:#122d39}
+.history-total{border-bottom:1px solid #dbe5e7;padding-bottom:5px}
+.history-included,.history-included strong{color:#087479;font-weight:650}
+.history-sub{margin:0 0 0 4px;padding:1px 0 1px 10px;border-left:2px solid #cce4e4;font-size:12px}
+.history-chart-title{display:flex;justify-content:space-between;border-top:1px solid #dbe5e7;padding-top:9px;margin-top:10px}
+.history-chart-title span{color:#526a73;font-weight:500}
+.history-chart-title+div{font-size:12px}
+.history-chart{display:flex;justify-content:center;align-items:start;margin:8px 0 10px;font:11px/1.4 system-ui;font-variant-numeric:tabular-nums;text-align:center}
+.history-chart>div{flex:1;max-width:76px;min-width:0;padding-top:calc(52px - var(--height))}
+.history-chart strong{display:block;height:17px;color:#122d39}
+.history-chart i{display:block;width:85%;max-width:42px;border-radius:3px 3px 0 0;margin:0 auto;height:var(--height)}
+.history-chart span{display:block;border-top:1px solid #bdcdd2;padding-top:3px;overflow-wrap:anywhere}
 #history-detail .history-reverse{font-size:13px;font-weight:650;color:#087479;padding:6px 0 0}
 .history-mode:has(.history-popup) #history-key{visibility:hidden}
+@media(max-width:439px){
+ .history-mode:has(.history-popup) nav{visibility:hidden}
+ .history-mode:has(#history-dates:not([hidden])) #history-detail{max-height:calc(100dvh - 265px)}
+}
 .history-station,.history-value{white-space:nowrap;width:max-content!important;height:auto!important;background:white;box-shadow:0 1px 5px #132f4233;border-radius:5px;font:700 12px/20px system-ui;padding:0 6px}
 .history-value span{display:flex;align-items:center;gap:4px;font-variant-numeric:tabular-nums}
 .history-value b{display:inline-block;font-size:14px}
