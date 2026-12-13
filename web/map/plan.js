@@ -30,6 +30,64 @@ function clear(){
   statusText.textContent=''
 }
 form.oninput=clear
+function stationPicker(id){
+  const input=$(id),list=$(id+'-list')
+  let active=-1
+  function close(){
+    list.hidden=true
+    active=-1
+    input.setAttribute('aria-expanded','false')
+    input.removeAttribute('aria-activedescendant')
+  }
+  function choose(option){
+    input.value=option.textContent
+    clear()
+    close()
+  }
+  function open(){
+    close()
+    const term=normalize(input.value)
+    const matches=stations.filter(s=>normalize(s).includes(term))
+    if(term)matches.sort((a,b)=>normalize(a).indexOf(term)-normalize(b).indexOf(term))
+    list.replaceChildren()
+    for(const name of matches){
+      const option=node('div',name)
+      option.id=id+'-'+list.childElementCount
+      option.setAttribute('role','option')
+      option.onclick=()=>choose(option)
+      list.append(option)
+    }
+    if(!matches.length)list.append(node('div','No stations found'))
+    list.hidden=false
+    list.scrollTop=0
+    input.setAttribute('aria-expanded','true')
+  }
+  list.onmousedown=e=>e.preventDefault()
+  input.onfocus=input.oninput=open
+  input.onclick=()=>{if(list.hidden)open()}
+  input.onblur=close
+  input.onkeydown=e=>{
+    if(e.isComposing)return
+    if(e.key==='Escape' && !list.hidden){
+      e.preventDefault()
+      close()
+    }else if(e.key==='Enter' && active>=0){
+      e.preventDefault()
+      choose(list.children[active])
+    }else if(e.key==='ArrowDown' || e.key==='ArrowUp'){
+      e.preventDefault()
+      if(list.hidden)open()
+      if(!list.querySelector('[role=option]'))return
+      if(active>=0)list.children[active].setAttribute('aria-selected','false')
+      const size=list.childElementCount
+      active=e.key==='ArrowDown'?(active+1)%size:active<=0?size-1:active-1
+      const option=list.children[active]
+      option.setAttribute('aria-selected','true')
+      input.setAttribute('aria-activedescendant',option.id)
+      option.scrollIntoView({block:'nearest'})
+    }
+  }
+}
 $('swap').onclick=()=>{
   const temp=$('from').value
   $('from').value=$('to').value
@@ -339,7 +397,8 @@ worker.onmessage=({data})=>{
   if(data.error){statusText.textContent=data.error;return}
   if(data.names){
     stations=data.names
-    for(const name of stations)$('stations').append(new Option(name,name))
+    stationPicker('from')
+    stationPicker('to')
     const [date,clock]=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Copenhagen',dateStyle:'short',timeStyle:'short'}).format(new Date()).split(' ')
     $('date').min=data.first
     $('date').max=data.last

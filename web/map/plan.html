@@ -3,21 +3,24 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Plan a trip · DSBTrack</title>
-<link rel="stylesheet" href="plan.css">
+<link rel="stylesheet" href="plan.css?v=2">
 <header><a href="/"><svg width="30" height="30" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#ed593c"/><path d="M10 6v20m12-20v6c0 6-12 5-12 12M22 26v-5" stroke="white" fill="none" stroke-width="3" stroke-linecap="round"/></svg>DSBTrack</a><a href="./">Track map ↗</a></header>
 <main>
 <h1>Plan a trip</h1>
 <p>Compare departures and see your chances of making each connection.</p>
 <form>
 <fieldset disabled>
-<label>From<input type="search" list="stations" id="from" placeholder="Odense" required autocomplete="off"></label>
+<div class="station"><label for="from">From</label>
+<input type="search" id="from" placeholder="Odense" required autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="from-list">
+<div id="from-list" role="listbox" aria-label="Departure stations" hidden></div></div>
 <button type="button" id="swap" aria-label="Swap stations">⇄</button>
-<label>To<input type="search" list="stations" id="to" placeholder="Klampenborg" required autocomplete="off"></label>
+<div class="station"><label for="to">To</label>
+<input type="search" id="to" placeholder="Klampenborg" required autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="to-list">
+<div id="to-list" role="listbox" aria-label="Destination stations" hidden></div></div>
 <label>Departure date<input type="date" id="date" required></label>
 <label>Copenhagen time<input type="time" id="time" required></label>
 <button id="search">Search</button>
 </fieldset>
-<datalist id="stations"></datalist>
 </form>
 <p id="status" role="status">Loading stations…</p>
 <div id="options" aria-label="Departure options"></div>
@@ -33,5 +36,5 @@
 <p>We allow early arrival only after an on-time departure from the preceding stop, and only as early as observed for that section after an on-time departure. Travel takes at least the shortest recorded running time. Missing estimates add zero delay and zero variance. A single observation uses zero SD. Delays can be correlated and small samples can overstate certainty. We exclude cancellations from the probability model.</p>
 </details>
 </main>
-<script src="plan.js"></script>
+<script src="plan.js?v=2"></script>
 </html>
