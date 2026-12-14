@@ -439,6 +439,7 @@ function refreshJourneyTimes(){
     s.label=s.timeLabel+(late?' +'+late:'')+(i===0?' dep.':'')
   })
   const hasDelay=$('#journey em')!==null
+  if(changed)journey.chartWindow=null
   $('#trip-date').textContent=shortDay.format(midnight*60000)+(hasDelay?' · Delay +min':' · Scheduled')
   return changed
 }

@@ -180,40 +180,62 @@ function bar(label,p,caption){
   return row
 }
 const minutes=n=>(n>=.05?'+':'')+(Math.abs(n)<.05?0:n).toFixed(1)
-function breakdown(steps){
+function stopCell(step,item){
+  if(!step)return node('span','—')
+  const cell=node('span',time(step.time))
+  const label=step.kind==='track'?'Arrival':'Departure'
+  if(step.event){
+    const report=(step.event.source==='Recorded'?'Recorded ':'Estimated ')+time(step.time+step.event.delay)
+    cell.append(node('small',report))
+    item.append(node('small',label+' · '+report+' · '+minutes(step.event.delay)+' min'))
+    return cell
+  }
+  cell.append(node('span',minutes(step.mean)+' min','meanDelay'),node('small',percent(step.onTime)+' on time','punctuality'))
+  const source={start:'Starting delay',wait:'Change during stop',track:'Change en route'}[step.kind]
+  item.append(node('small',label+' · Cumulative delay '+minutes(step.mean)+' min · SD '+step.spread.toFixed(1)+' min'))
+  item.append(step.n?node('small',source+' '+minutes(step.delta)+' min · SD '+step.sd.toFixed(1)+' min · '+step.n+' report'+(step.n===1?' (SD assumed 0)':'s')):
+    node('small',source+' unavailable. Assumed 0 min.','note'))
+  return cell
+}
+function breakdown({steps,dep},open){
+  // The model can start at an earlier report, before the passenger boards.
+  const boarding=steps.findIndex(s=>s.kind!=='track' && s.time===dep)
+  const stops=[]
+  for(const step of steps.slice(Math.max(0,boarding))){
+    if(step.kind==='wait' && stops.length)stops.at(-1).departure=step
+    else if(step.kind==='track')stops.push({station:step.station,arrival:step})
+    else stops.push({station:step.station,departure:step})
+  }
   const details=node('details','','breakdown')
+  details.open=open
+  const count=stops.length-2
+  const stopLabel=count===0?'Nonstop':count+' intermediate stop'+(count===1?'':'s')
   const last=steps.at(-1)
-  details.append(node('summary','Modelled delay '+minutes(last.mean)+' min · SD '+last.spread.toFixed(1)+' min'))
+  details.append(node('summary',stopLabel+' · Arrival delay '+minutes(last.mean)+' min · SD '+last.spread.toFixed(1)+' min'))
+  details.append(node('p',stops[0].station+' → '+last.station+' · Each time shows the schedule alongside the average cumulative delay. On time means arriving or leaving by the scheduled time.'))
+  if(boarding>0){
+    const prior=node('details','','step')
+    prior.append(node('summary','Before boarding · '+steps[0].station+' at '+time(steps[0].time+steps[0].event.delay)))
+    for(const step of steps.slice(0,boarding)){
+      prior.append(node('small',step.station+' · '+time(step.time)))
+      stopCell(step,prior)
+    }
+    details.append(prior)
+  }
   const rows=node('div','','trains stopRows')
   const heading=node('div','','trainRow headings')
-  for(const label of ['Station','Scheduled','Delay (min)','On time'])heading.append(node('span',label))
+  for(const label of ['Station','Arrival','Departure'])heading.append(node('span',label))
   rows.append(heading)
   details.append(rows)
-  for(const step of steps){
+  for(const stop of stops){
     const item=node('details','','step')
     const row=node('summary','','trainRow')
-    const scheduled=node('span',time(step.time))
-    scheduled.prepend(node('span',step.kind==='track'?'Arr':'Dep','kind'))
-    const delay=step.event?.delay??step.mean
-    const chance=step.event?(delay>0?'Late':'Yes'):percent(step.onTime)
-    const station=node('b',step.station)
-    row.append(station,scheduled,node('span',minutes(delay)),node('strong',chance))
     item.append(row)
+    row.append(node('b',stop.station),stopCell(stop.arrival,item),stopCell(stop.departure,item))
     rows.append(item)
-    if(step.event){
-      const recorded=step.event.source==='Recorded'
-      const reported=time(step.time+step.event.delay)
-      scheduled.append(node('small',(recorded?'Recorded ':'Est. ')+reported))
-      item.append(node('small',(recorded?'Recorded time':'Estimated from the latest report')+' · '+reported))
-      continue
-    }
-    const source={start:'Departure',wait:'Wait',track:'Track'}[step.kind]
-    item.append(step.n?node('small','Historical '+source.toLowerCase()+' '+minutes(step.delta)+' min · SD '+step.sd.toFixed(1)+' · '+step.n+' report'+(step.n===1?' (SD assumed 0)':'s')):
-      node('small','No '+source.toLowerCase()+' estimate. Assumed 0 min.','note'))
-    item.append(node('small','Cumulative delay '+minutes(step.mean)+' min · SD '+step.spread.toFixed(1)+' min'))
   }
-  details.append(node('p','Delay is cumulative. Select a row for details. SD is standard deviation.'))
-  return details
+  details.append(node('p','Select a station for delay details. SD is standard deviation.'))
+  return {details,stopLabel}
 }
 function timeAxis(lo,hi){
   const axis=node('div','','axis')
@@ -295,10 +317,11 @@ function connectionsView(stage,station){
     }
   }
   for(const [i,edge] of edges.entries()){
-    const details=breakdown(edge.steps)
+    const {details,stopLabel}=breakdown(edge,i===0)
     const row=details.querySelector('summary')
     row.className='trainRow'
     const train=trainLabel(edge.line)
+    train.append(node('small',stopLabel,'stopCount'))
     train.style.setProperty('--swatch',color(i))
     const value=node('strong',percent(edge.chance))
     values.push(value)
@@ -416,7 +439,7 @@ function show({graph,times,deadline,probability,reference},button){
       timing.append(reportedTime(first.dep,first.depDelay),' → ',reportedTime(first.arr,first.arrDelay))
       line.append(trainLabel(first.line),timing)
       if(!first.depDelay && !first.arrDelay && delayLabel(first))line.firstChild.append(node('small',delayLabel(first),'reported'))
-      branches.append(line,breakdown(first.steps))
+      branches.append(line,breakdown(first,true).details)
       const missing=first.steps.filter(s=>!s.n && !s.event).length
       if(missing)branches.append(node('small',missing+' missing estimate'+(missing===1?'':'s')+' · assumed 0 min each','note'))
     }

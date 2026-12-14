@@ -15,17 +15,25 @@ function stopQuantile(bins,q){
   for(const [minute,p] of bins)if((sum+=p)>=q-1e-9)return minute
   return bins.at(-1)[0]
 }
-function stopChart(event,scheduled,kind,width){
+function stopReading(event,scheduled,reportedDelay){
+  if(event.event)return {
+    time:scheduled+event.event.delay,
+    label:event.event.source==='Recorded'?'Recorded':'Estimated'
+  }
+  // An elapsed board estimate is useful even without a confirmed event.
+  if(reportedDelay>0)return {time:scheduled+reportedDelay,label:'Reported'}
+  return {time:scheduled,label:'Scheduled'}
+}
+function stopChart(event,scheduled,kind,width,reportedDelay){
   const cell=node('span','')
   cell.className='stop-chart'
   if(!event || scheduled==null)return cell
   if(event.past || event.event){
-    const report=event.event
-    const label=!report?'Scheduled':report.source==='Recorded'?'Recorded':'Estimated'
-    const time=stamp(report?scheduled+report.delay:scheduled)
+    const reading=stopReading(event,scheduled,reportedDelay)
+    const label=reading.label,time=stamp(reading.time)
     cell.classList.add('known')
     cell.append(node('strong',time),label)
-    cell.title=!report?'Scheduled time only. No report available.':
+    cell.title=label==='Scheduled'?'Scheduled time only. No report available.':
       label==='Recorded'?'Confirmed by the operator.':'Based on the reported delay. Unconfirmed.'
     cell.setAttribute('aria-label',kind+' '+time+' · '+label)
     return cell
@@ -81,8 +89,8 @@ function renderStopCharts(){
   profiles.forEach((profile,t)=>profile.forEach((event,i)=>{
     const stop=trips[t].stops[i]
     stop.row.querySelectorAll('.stop-chart').forEach(cell=>cell.remove())
-    stop.row.append(stopChart(event.arrival,stop.arrival,'Arrival',width),
-      stopChart(event.departure,stop.departure,'Departure',width))
+    stop.row.append(stopChart(event.arrival,stop.arrival,'Arrival',width,stop.lateIn),
+      stopChart(event.departure,stop.departure,'Departure',width,stop.lateOut))
   }))
   const missing=events.some(e=>!e.n)
   stopKey.textContent=all.length===events.length?'Historical estimates from the first stop':

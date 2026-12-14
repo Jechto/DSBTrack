@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Plan a trip · DSBTrack</title>
-<link rel="stylesheet" href="plan.css?v=5">
+<link rel="stylesheet" href="plan.css?v=9">
 <header><a href="/"><svg width="30" height="30" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#ed593c"/><path d="M10 6v20m12-20v6c0 6-12 5-12 12M22 26v-5" stroke="white" fill="none" stroke-width="3" stroke-linecap="round"/></svg>DSBTrack</a><a href="./">Track map ↗</a></header>
 <main>
 <h1>Plan a trip</h1>
@@ -40,10 +40,10 @@
 <p>Red +minutes show operator reports at search time. Forecasts for future stops can differ from the model. The model uses the latest recorded arrival or departure for each train, even before your boarding station. Each new record resets the delay and its uncertainty. Older feeds combine forecasts and observations, so we treat elapsed reports as estimates. Search again to refresh the reports.</p>
 <p>Without a report we start with the historical departure delay at your boarding station. For each section we measure the change in delay between departure and arrival. At intermediate stops we also measure the change during the wait. We group observations by service type and direction to the next stop, including forecasts.</p>
 <p>Trains can arrive early, but they wait until their scheduled departure. A late train can use its scheduled stop time to recover, but cannot leave before arriving. We apply these limits at every departure, including connections.</p>
-<p>We model delay changes as independent normal variables and carry the distribution forward in quarter-minute intervals. We recalculate the mean, standard deviation (SD) and on-time chance after each step. On time means arriving by the scheduled minute. The histogram hides very small tails. The minute list includes them.</p>
+<p>We carry the full delay distribution forward in quarter-minute intervals. We model changes in delay as independent normal variables. A train can lose time during a stop and make it up on the next stretch. Each on-time percentage refers to that specific arrival or departure. We recalculate the mean and standard deviation (SD) after each step. The histogram hides very small tails. The minute list includes them.</p>
 <p>We allow early arrival only after an on-time departure from the preceding stop, and only as early as observed for that section after an on-time departure. Travel takes at least the shortest recorded running time. Missing estimates add zero delay and zero variance. A single observation uses zero SD. Delays can be correlated and small samples can overstate certainty. We exclude cancellations from the probability model.</p>
 </details>
 </main>
 <script src="weighting-note.js"></script>
-<script src="plan.js?v=6"></script>
+<script src="plan.js?v=8"></script>
 </html>

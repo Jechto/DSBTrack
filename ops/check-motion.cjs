@@ -20,6 +20,14 @@ vm.runInContext(fs.readFileSync(path.join(__dirname,'../web/map/stop-charts.js')
 const forecast={bins:[[0,1]]},recorded={event:{delay:10,source:'Recorded'}}
 const profile=[{departure:forecast},{arrival:forecast,departure:forecast},{arrival:forecast}]
 const during=context.upcomingStops(profile,times,1032)
+// Sorø has elapsed board reports but no confirmed arrival or departure.
+const past={past:true}
+assert.equal(context.stopReading(past,17*60+14,11).time,17*60+25)
+assert.equal(context.stopReading(past,17*60+15,13).time,17*60+28)
+assert.equal(context.stopReading(past,1034,11).label,'Reported')
+assert.equal(context.stopReading(past,1034,0).label,'Scheduled')
+assert.equal(context.stopReading(recorded,1034,11).time,1044)
+assert.equal(context.stopReading(recorded,1034,11).label,'Recorded')
 assert.equal(during[0].departure.past,true)
 assert.equal(during[1].arrival.past,true)
 assert.equal(during[1].departure,forecast)
