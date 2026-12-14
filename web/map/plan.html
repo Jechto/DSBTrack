@@ -37,13 +37,13 @@
 <p>Rejseplanen shows the published arrival for the planned final train. If the map has a matching delay report at search time, we show the operator’s updated arrival instead. This comparison assumes you make the planned connections. The median and 95% times include missed connections.</p>
 <p>We compare up to five departures within 12 hours, allowing three changes. Each change adds five minutes to the ranking. Allow three minutes at the same station. Between stations up to 750 m apart, we allow six minutes plus two minutes per 70 m, rounded up. Distances are straight-line estimates. Check pedestrian access and platform locations.</p>
 <p>The graph assumes you board the first train. We compare arrival delays with the next train’s departure delays, including the time to change. Each branch shows the share of all journeys taking that train. If you miss it, we check later trains between the same stops for up to three hours within the search window. A dash means the available connections cover too few journeys to estimate that percentile.</p>
-<p>Red +minutes show operator reports at search time. Forecasts for future stops can differ from the model. The model uses the latest recorded arrival or departure for each train, even before your boarding station. Each new record resets the delay and its uncertainty. Older feeds combine forecasts and observations, so we treat elapsed reports as estimates. Search again to refresh the reports.</p>
+<p>Red +minutes show operator reports at search time. Future forecasts are shown for comparison. An earlier stop can affect your prediction even if it comes before your boarding station. Search again to refresh the reports.</p>
 <p>Without a report we start with the historical departure delay at your boarding station. For each section we measure the change in delay between departure and arrival. At intermediate stops we also measure the change during the wait. We group observations by service type and direction to the next stop, including forecasts.</p>
 <p>Trains can arrive early, but they wait until their scheduled departure. A late train can use its scheduled stop time to recover, but cannot leave before arriving. We apply these limits at every departure, including connections.</p>
 <p>We carry the full delay distribution forward in quarter-minute intervals. We model changes in delay as independent normal variables. A train can lose time during a stop and make it up on the next stretch. Each on-time percentage refers to that specific arrival or departure. We recalculate the mean and standard deviation (SD) after each step. The histogram hides very small tails. The minute list includes them.</p>
 <p>We allow early arrival only after an on-time departure from the preceding stop, and only as early as observed for that section after an on-time departure. Travel takes at least the shortest recorded running time. Missing estimates add zero delay and zero variance. A single observation uses zero SD. Delays can be correlated and small samples can overstate certainty. We exclude cancellations from the probability model.</p>
 </details>
 </main>
-<script src="weighting-note.js"></script>
-<script src="plan.js?v=8"></script>
+<script src="weighting-note.js?v=2"></script>
+<script src="plan.js?v=9"></script>
 </html>

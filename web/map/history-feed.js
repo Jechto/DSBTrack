@@ -39,8 +39,8 @@ function liveDelays(data,trips,schedule,actual){
   return result
 }
 
-// Older snapshots only carry positive delays, including predictions. Use
-// elapsed reports as estimates only when the recorded-event field is absent.
+// Confirmation coverage varies by event. Fall back only after the reported
+// time has passed, even when other stops have confirmed times.
 function trainEvents(s,calls,number,midnight,feed){
   const events={}
   if(!number || !feed)return events
@@ -50,9 +50,13 @@ function trainEvents(s,calls,number,midnight,feed){
       if(m==null || (kind==='a'?i===0:i===calls.length-1))continue
       const at=midnight+m
       const key=number+'/'+s.locations[id][3]+'/'+isoDate(Math.floor(at/dayMinutes))+'T'+hhmm(at%dayMinutes)+'/'+kind
-      const delay=(feed.actual??feed.delays)[key]
-      if(!Number.isInteger(delay) || at+delay>feed.minute)continue
-      events[i+kind]={delay:kind==='d'?Math.max(0,delay):delay,source:feed.actual?'Recorded':'Reported'}
+      const actual=feed.actual?.[key]
+      const recorded=Number.isInteger(actual)
+      const value=recorded?actual:feed.delays?.[key]
+      if(!Number.isInteger(value))continue
+      const delay=kind==='d'?Math.max(0,value):value
+      if(at+delay>feed.minute)continue
+      events[i+kind]={delay,source:recorded?'Recorded':'Reported'}
     }
   }
   return events

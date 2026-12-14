@@ -1,4 +1,4 @@
-importScripts('history-feed.js','planner.js?v=5','chances.js?v=6')
+importScripts('history-feed.js?v=7','planner.js?v=5','chances.js?v=6')
 const localDate=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Copenhagen'})
 let net,history
 async function init(){

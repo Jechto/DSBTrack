@@ -169,9 +169,9 @@ const profile=stopDistributions(direct,held,route.run.trip)
 const actual={'10/1/2026-12-01T23:40/d':15,'10/2/2026-12-01T23:58/d':20,
   '10/4/2026-12-02T00:30/a':22}
 const midnight=civilDay(direct.first)*1440
-const feed={actual,minute:midnight+1460,delays:{'10/2/2026-12-01T23:58/a':21}}
+const feed={actual,minute:midnight+1460,delays:{'10/2/2026-12-01T23:58/a':19,'10/2/2026-12-01T23:58/d':18}}
 const events=trainEvents(direct,direct.paths[0],'10',midnight,feed)
-assert.deepEqual(events,{'0d':{delay:15,source:'Recorded'},'1d':{delay:20,source:'Recorded'}})
+assert.deepEqual(events,{'0d':{delay:15,source:'Recorded'},'1a':{delay:19,source:'Reported'},'1d':{delay:20,source:'Recorded'}})
 const known=new Map([['IC/1/2',{start:uncertain,track:{...zero,mean:6}}],
   ['IC/2/4',{wait:zero,track:{...zero,mean:2}}]])
 // Show forecast delays across midnight without treating future times as observations.
@@ -182,7 +182,18 @@ assert.equal(forecast.arrDelay,12)
 assert.equal(forecast.steps[0].event,undefined)
 assert.equal(distribution(direct,known,[{rides:[route]}],feed,direct.first).graph[0].edges[0].depDelay,15)
 const liveProfile=stopDistributions(direct,known,{...route.run.trip,events})
-assert.deepEqual(liveProfile.flatMap(stop=>Object.values(stop).map(e=>e.bins)),[[[15,1]],[[21,1]],[[20,1]],[[22,1]]])
+assert.deepEqual(liveProfile.flatMap(stop=>Object.values(stop).map(e=>e.bins)),[[[15,1]],[[19,1]],[[20,1]],[[22,1]]])
+// An empty or partial confirmation list must not hide a later elapsed departure.
+const partial={...feed,actual:{'10/1/2026-12-01T23:40/d':15},delays:{'10/2/2026-12-01T23:58/d':3}}
+for(const confirmations of [{},partial.actual]){
+  const snapshot={...partial,actual:confirmations,minute:midnight+1441}
+  const seen=trainEvents(direct,direct.paths[0],'10',midnight,snapshot)
+  assert.deepEqual(seen['1d'],{delay:3,source:'Reported'})
+  assert.equal(trainEvents(direct,direct.paths[0],'10',midnight,{...snapshot,minute:midnight+1440})['1d'],undefined)
+  const prediction=distribution(direct,known,[{rides:[route]}],snapshot,direct.first)
+  assert.equal(prediction.times[0].time,1475)
+  assert.deepEqual(stopDistributions(direct,known,{...route.run.trip,events:seen})[2].arrival.bins,[[5,1]])
+}
 assert.equal(distribution(direct,known,[{rides:[route]}],feed,direct.first).times[0].time,1492)
 const upstream=rideDistribution(direct,stats,{...route,i:1,events:{'0d':events['0d']}})
 assert.equal(upstream.steps[0].mean,15)

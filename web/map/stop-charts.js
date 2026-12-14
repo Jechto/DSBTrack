@@ -136,7 +136,7 @@ function requestStopCharts(){
   const request=++stopRequest
   journey.pendingCharts=true
   if(!stopWorker){
-    stopWorker=new Worker('plan-worker.js?v=6')
+    stopWorker=new Worker('plan-worker.js?v=7')
     stopWorker.onmessage=({data})=>{
       if(!journey || data.request!==stopRequest)return
       journey.pendingCharts=false

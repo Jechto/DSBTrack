@@ -495,7 +495,7 @@ function showStations({names,first,last}){
   if(!statusText.textContent)statusText.textContent='Timetable available '+first+' – '+last
 }
 function loadTimetable(){
-  worker=new Worker('plan-worker.js?v=6')
+  worker=new Worker('plan-worker.js?v=7')
   worker.onerror=()=>{fields.disabled=true;statusText.textContent='Planner unavailable. Reload to try again.'}
   worker.onmessage=({data})=>{
     if(data.error){statusText.textContent=data.error;return}
