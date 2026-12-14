@@ -159,6 +159,10 @@ section em,.trip-label em{font-style:normal;font-weight:850;color:#c01624}
 #stop-key span{display:inline-flex;align-items:center;gap:5px;margin-right:14px}
 #stop-key span:before{content:'';width:9px;height:9px;background:#087479;border-radius:2px}
 #stop-key span+span:before{background:#d85b30}
+#journey:not(.expanded) #stop-method{display:none}
+#stop-method{font-size:13px;line-height:1.5;color:#49616a;margin-bottom:6px}
+#stop-method summary{cursor:pointer;color:#076e70;font-weight:650}
+#stop-method p{margin:8px 0}
 .stop-chart{display:none}
 .expanded .stop-chart{display:grid;grid-template-columns:1fr auto;align-items:end;gap:3px;font-size:11px;text-align:left;font-weight:500;color:#254650}
 .stop-chart strong{color:#076e70}

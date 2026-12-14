@@ -4,6 +4,7 @@ function resetStopCharts(){
   stopRequest++
   stopToggle.setAttribute('aria-expanded','false')
   stopKey.hidden=true
+  $('#stop-method').open=false
   $('#journey').classList.remove('expanded')
 }
 function stopPercent(p){
@@ -109,8 +110,9 @@ function stopChartError(message){
   stopKey.textContent=message+' Collapse and reopen to retry.'
 }
 function requestStopCharts(){
-  const stopTrips=[journey,...journey.linked].map(({line,calls,liveID})=>({
-    line,calls,events:trainEvents(schedule,calls,liveID,journey.midnight,stopFeed)
+  const stopTrips=[journey,...journey.linked].map(({line,number,calls,liveID})=>({
+    line,number,calls,serviceDay:journey.midnight/dayMinutes,
+    events:trainEvents(schedule,calls,liveID,journey.midnight,stopFeed)
   }))
   const key=JSON.stringify(stopTrips.map(t=>t.events))
   if(key===journey.chartKey){
@@ -126,7 +128,7 @@ function requestStopCharts(){
   const request=++stopRequest
   journey.pendingCharts=true
   if(!stopWorker){
-    stopWorker=new Worker('plan-worker.js')
+    stopWorker=new Worker('plan-worker.js?v=6')
     stopWorker.onmessage=({data})=>{
       if(!journey || data.request!==stopRequest)return
       journey.pendingCharts=false

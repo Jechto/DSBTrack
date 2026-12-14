@@ -4,16 +4,19 @@ const dayMinutes=1440
 const isoDate=day=>new Date(day*86400000).toISOString().slice(0,10)
 const hhmm=m=>[Math.floor(m/60),m%60].map(n=>String(n).padStart(2,'0')).join(':')
 
-// Compare against the planned final train, regardless of which fallback
-// the statistical model predicts. Look up its arrival before any final walk.
+function reportedDelay(s,trip,index,date,minute,kind,reports){
+  const number=liveNumber(trip.line,trip.number,trip.path)
+  const stop=s.locations[trip.calls[index][0]][3]
+  const day=isoDate(civilDay(date)+Math.floor(minute/dayMinutes))
+  const clock=hhmm((minute%dayMinutes+dayMinutes)%dayMinutes)
+  const reported=number && reports[number+'/'+stop+'/'+day+'T'+clock+'/'+kind]
+  return Number.isInteger(reported) && reported>0?reported:0
+}
+// Compare against the planned final train, before any final walk.
 function arrivalReference(s,stages,date,reports){
   const {rides,change}=stages.at(-1)
   const {run:{trip},arr,j}=rides[0]
-  const number=liveNumber(trip.line,trip.number,trip.path)
-  const stop=s.locations[trip.calls[j][0]][3]
-  const day=isoDate(civilDay(date)+Math.floor(arr/dayMinutes))
-  const reported=number && reports[number+'/'+stop+'/'+day+'T'+hhmm(arr%dayMinutes)+'/a']
-  const delay=Number.isInteger(reported) && reported>0?reported:0
+  const delay=reportedDelay(s,trip,j,date,arr,'a',reports)
   const walk=change?.minutes||0
   return {time:arr+delay+walk,delay,walk,source:delay?historyOperators[historyDataset(trip.line)]:'Rejseplanen'}
 }
@@ -34,7 +37,7 @@ function network(s){
         const dx=(x-u)*Math.cos((y+v)*Math.PI/360)
         metres=Math.min(metres,111195*Math.hypot(dx,y-v))
       }
-      if(metres<=750)changes.push({name:other,metres:Math.round(metres),minutes:3+Math.ceil(metres/70)})
+      if(metres<=750)changes.push({name:other,metres:Math.round(metres),minutes:2*(3+Math.ceil(metres/70))})
     }
     transfers.set(name,changes)
   }
@@ -47,22 +50,25 @@ function network(s){
   return {s,transfers,trips:[...paths.values()]}
 }
 
-function timetable({s,trips},date,start){
+function timetable({s,trips},date,minute,arriveBy=false){
+  const start=arriveBy?minute-720:minute
   const offset=civilDay(date)-civilDay(s.first),end=start+720
+  // Keep later departures for missed connections, even past the arrival deadline.
+  const boardEnd=arriveBy?end+180:end
   const runs=[],boards=new Map()
   function add(trip,shift){
     const {calls,pickup}=trip
-    if(calls.at(-1)[1]+shift<start || calls[0][2]+shift>end)return
+    if(calls.at(-1)[1]+shift<start || calls[0][2]+shift>boardEnd)return
     const run={trip,shift}
     runs.push(run)
     for(const i of pickup){
       const [id,,d]=calls[i],dep=d+shift,name=s.stationNames[id]
-      if(!name || dep<start || dep>end)continue
+      if(!name || dep<start || dep>boardEnd)continue
       if(!boards.has(name))boards.set(name,[])
       boards.get(name).push({run,i,dep,from:name})
     }
   }
-  for(let day=-1;day<=1;day++){
+  for(let day=Math.floor(start/dayMinutes)-1;day<=1;day++){
     const active=service=>s.calendars[service][offset+day]==='1'
     for(const trip of trips)if(active(trip.service))add(trip,day*1440)
     for(const [line,,,calls,starts] of s.metro){
@@ -73,7 +79,7 @@ function timetable({s,trips},date,start){
     }
   }
   for(const list of boards.values())list.sort((a,b)=>a.dep-b.dep)
-  return {boards,runs,start,end}
+  return {boards,runs,start,end,arriveBy}
 }
 
 // Each round allows one more train. A suffix minimum at each station
@@ -87,7 +93,7 @@ function after(list,minute){
   }
   return list[lo]?.best
 }
-function routes({s,transfers},{boards,runs,start,end},from,to){
+function routes({s,transfers},{boards,runs,start,end,arriveBy},from,to){
   const options=[]
   const exits=new Map(transfers.get(to).map(c=>[c.name,c]))
   // Prefer a simpler journey when another change saves at most five minutes.
@@ -105,7 +111,7 @@ function routes({s,transfers},{boards,runs,start,end},from,to){
         if(exits.has(name)){
           const exit=exits.get(name)
           const finish=arr+(name===to?0:exit.minutes)
-          if(!best || finish<best.score)best={j,arr,to:name,score:finish,finish,
+          if((!arriveBy || finish<=end) && (!best || finish<best.score))best={j,arr,to:name,score:finish,finish,
             change:name===to?null:{...exit,name:to}}
         }
         if(round && name!==to)for(const change of transfers.get(name)){
@@ -140,14 +146,14 @@ function routes({s,transfers},{boards,runs,start,end},from,to){
       if(!leg)options.push({...plan,start:plan.dep-walk,access:walk?{...entry,from}:null})
     }
   }
-  options.sort((a,b)=>a.score-b.score || b.start-a.start)
+  options.sort(arriveBy?(a,b)=>b.start-a.start || a.score-b.score:(a,b)=>a.score-b.score || b.start-a.start)
   const selected=[]
   for(const plan of options){
     if(selected.some(q=>q.finish===plan.finish && q.start>=plan.start))continue
     selected.push(plan)
     if(selected.length===5)break
   }
-  return selected.sort((a,b)=>a.start-b.start)
+  return arriveBy?selected:selected.sort((a,b)=>a.start-b.start)
 }
 
 function connections({s},{boards},plan){

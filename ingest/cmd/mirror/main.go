@@ -164,9 +164,15 @@ func digest(h io.Writer, r *kgo.Record) {
 }
 
 func main() {
-	host := flag.String("host", "root@65.109.129.216", "production SSH destination")
+	host := flag.String("host", "", "production SSH destination")
 	follow := flag.Bool("follow", false, "repeat snapshots until interrupted")
 	flag.Parse()
+	if *host == "" {
+		*host = os.Getenv("DSB_MIRROR_SSH_HOST")
+	}
+	if *host == "" || strings.HasPrefix(*host, "-") || strings.ContainsAny(*host, " \t\r\n") {
+		log.Fatal("set DSB_MIRROR_SSH_HOST or pass -host user@host")
+	}
 	out, err := exec.Command("ssh", "-o", "BatchMode=yes", *host, "cd /home/Github/dsbtrack-build/current && docker compose exec -T kafka hostname -i").Output()
 	check(err)
 	ip := strings.TrimSpace(string(out))

@@ -16,14 +16,24 @@ const s={
     A:[[1420,'first','IC','10','B',0,0]],
     C:[[3,'second','C','11','D',1,0],[13,'second','C','12','D',2,0]]
   },
-  paths:[[[0,1420,1420],[1,1438,1438]],[[2,3,3],[3,20,20]],[[2,13,13],[3,30,30]]]
+  paths:[[[0,1420,1420],[1,1433,1433]],[[2,3,3],[3,20,20]],[[2,13,13],[3,30,30]]]
 }
 const net=network(s)
 const table=timetable(net,s.first,1400)
 const plans=routes(net,table,'A','D').map(p=>connections(net,table,p))
 assert.equal(plans.length,1)
-assert.equal(plans[0][0].change.minutes,5)
+assert.equal(plans[0][0].change.minutes,10)
+assert.equal(net.transfers.get('B')[0].minutes,3)
 assert.equal(plans[0][1].rides[0].dep,1443)
+// An arrival deadline can require leaving yesterday. Later fallback trains
+// must remain available for the distribution even when they miss the deadline.
+const by=timetable(net,'2026-12-02',20,true)
+const overnight=routes(net,by,'A','D')
+assert.deepEqual(overnight.map(p=>[p.start,p.finish]),[[-20,20]])
+assert.deepEqual(connections(net,by,overnight[0])[1].rides.map(r=>r.arr),[20,30])
+assert.equal(routes(net,timetable(net,'2026-12-02',19,true),'A','D').length,0)
+assert.equal(routes(net,timetable(net,'2026-12-02',2,true),'A','C').length,0)
+assert.deepEqual(routes(net,timetable(net,'2026-12-02',30,true),'C','D').map(p=>p.start),[13,3])
 const updates={'801:11/4/2026-12-02T00:20/a':6,'801:11/4/2026-12-02T00:20/d':9}
 const fresh=eventFeed({updated:Date.now()/1000,delays:updates},[],s).delays
 assert.deepEqual(arrivalReference(s,plans[0],s.first,fresh),{time:1466,delay:6,walk:0,source:'DSB S-tog'})
@@ -31,12 +41,12 @@ const expired=eventFeed({updated:Date.now()/1000-120,delays:updates},[],s)
 assert.equal(expired,null)
 const stale=expired?.delays??{}
 assert.deepEqual(arrivalReference(s,plans[0],s.first,stale),{time:1460,delay:0,walk:0,source:'Rejseplanen'})
-const withWalk=[{...plans[0][1],change:{minutes:5}}]
-assert.equal(arrivalReference(s,withWalk,s.first,fresh).time,1471)
+const withWalk=[{...plans[0][1],change:{minutes:10}}]
+assert.equal(arrivalReference(s,withWalk,s.first,fresh).time,1476)
 assert.equal(arrivalReference(s,plans[0],'2026-12-02',fresh).time,1460)
 assert.equal(routes(net,timetable(net,'2026-12-02',0),'A','D').length,0)
-const calculate=history=>distribution(s,sectionStats(net,history),plans[0])
-const days={'2026-12-01':{'10':[[1,1420,1,0],[2,1438,0,6]]}}
+const calculate=history=>distribution(s,sectionStats(net,history),plans[0],null,s.first,civilDay(s.first)+1)
+const days={'2026-12-01':{'10':[[1,1420,1,0],[2,1433,0,6]]}}
 const fallback=calculate({days})
 assert.equal(fallback.graph[1].edges[0].chance,0)
 assert.equal(fallback.graph[1].edges[1].chance,1)
@@ -47,7 +57,7 @@ const regional={'801':{days:{'2026-12-02':{'11':[[3,3,1,7],[4,20,4,4]]}}}}
 const delayed=calculate({days,regional})
 assert.equal(delayed.times.length,1)
 assert.equal(delayed.times[0].time,1464)
-const missed=calculate({days:{'2026-12-01':{'10':[[1,1420,1,0],[2,1438,0,20]]}}})
+const missed=calculate({days:{'2026-12-01':{'10':[[1,1420,1,0],[2,1433,0,20]]}}})
 assert.equal(missed.graph[1].lost,1)
 assert.equal(missed.times.length,0)
 
@@ -75,11 +85,47 @@ function report(day,rows){reports['2026-12-0'+day]={'10':rows}}
 ;[0,2,4].forEach((value,i)=>report(i+4,[[2,1438,0,0],[2,1438,1,value]]))
 ;[-4,-1,2].forEach((value,i)=>report(i+7,[[2,1438,1,0],[4,1470,0,value]]))
 reports['2026-12-10']={'10':[]}
-const stats=sectionStats(network2,{days:reports})
+const samples=sectionStats(network2,{days:reports})
 const route=routes(network2,timetable(network2,direct.first,1400),'A','D')[0]
+const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,a+' != '+b)
+const monday=civilDay('2026-12-14')
+const weight=(age,dep=357,number='10',target=monday)=>observationWeight(
+  {day:monday-age,number,dep},'10',357,target,monday)
+near(weight(0),6)
+near(weight(7),6*25/32)
+near(weight(16),4*.5*.5)
+near(weight(1),4*.5*31/32)
+near(weight(1,357,'10',monday+5),4*31/32)
+near(weight(4),4*28/32)
+near(weight(32),0)
+near(weight(-1),0)
+near(weight(0,372),6)
+near(weight(0,373),4.5)
+near(weight(0,417,'11'),4.5)
+near(weight(0,477),3)
+near(weight(0,478),1.5)
+near(observationWeight({day:monday,number:'',dep:1435},'',5,monday,monday),4.5)
+// Weights 4:3:1. The expired observation must not affect the fitted bounds.
+const fit=fitSection([357,387,537,357].map((dep,i)=>({
+  day:i===3?monday-32:monday,number:'10',dep,start:i*10,wait:i*10,track:i*10,duration:20-i
+})),'10',357,monday,monday)
+for(const stat of Object.values(fit)){
+  assert.equal(stat.n,3)
+  near(stat.mean,6.25)
+  near(stat.variance,3100/38)
+}
+assert.equal(fit.track.fastest,18)
+// The same trip must produce the same distribution in both views.
+const weighted=distribution(direct,samples,[{rides:[route]}],null,'2026-12-14',monday)
+const mapped=stopDistributions(direct,samples,{...route.run.trip,serviceDay:monday},monday)
+assert.equal(weighted.graph[0].edges[0].steps[1].n,3)
+assert.notEqual(weighted.graph[0].edges[0].steps[1].delta,5)
+assert.deepEqual(mapped.at(-1).arrival.bins,weighted.times.map(t=>[t.time-route.arr,t.p]))
+// Hold sample dates constant for the equal-weight Gaussian regression below.
+const stats=new Map([...samples].map(([key,rows])=>[key,
+  fitSection(rows.map(r=>({...r,day:monday})),'10',rows[0].dep,monday,monday)]))
 const result=distribution(direct,stats,[{rides:[route]}])
 const steps=result.graph[0].edges[0].steps
-const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,a+' != '+b)
 // The fastest observed run bounds the lower tail of the fitted normal.
 assert.ok(steps[1].mean>5 && steps[1].mean<6)
 assert.deepEqual(steps.map(t=>t.sd),[0,10,2,3])
@@ -128,6 +174,13 @@ const events=trainEvents(direct,direct.paths[0],'10',midnight,feed)
 assert.deepEqual(events,{'0d':{delay:15,source:'Recorded'},'1d':{delay:20,source:'Recorded'}})
 const known=new Map([['IC/1/2',{start:uncertain,track:{...zero,mean:6}}],
   ['IC/2/4',{wait:zero,track:{...zero,mean:2}}]])
+// Show forecast delays across midnight without treating future times as observations.
+const forecast=distribution(direct,known,[{rides:[route]}],{actual:{},minute:midnight+1400,
+  delays:{'10/1/2026-12-01T23:40/d':8,'10/4/2026-12-02T00:30/a':12}},direct.first).graph[0].edges[0]
+assert.equal(forecast.depDelay,8)
+assert.equal(forecast.arrDelay,12)
+assert.equal(forecast.steps[0].event,undefined)
+assert.equal(distribution(direct,known,[{rides:[route]}],feed,direct.first).graph[0].edges[0].depDelay,15)
 const liveProfile=stopDistributions(direct,known,{...route.run.trip,events})
 assert.deepEqual(liveProfile.flatMap(stop=>Object.values(stop).map(e=>e.bins)),[[[15,1]],[[21,1]],[[20,1]],[[22,1]]])
 assert.equal(distribution(direct,known,[{rides:[route]}],feed,direct.first).times[0].time,1492)
@@ -158,8 +211,8 @@ near(transfer.graph[1].edges[0].chance,1)
 near(transfer.onTime,.5)
 assert.equal(transfer.times[0].time,1460)
 near(transfer.times.at(-1).total,1)
-// The transfer chart is anchored to the arrival before the five-minute walk.
-assert.equal(transfer.graph[1].transfer[0].time,1438)
+// The transfer chart is anchored to the arrival before the ten-minute walk.
+assert.equal(transfer.graph[1].transfer[0].time,1433)
 for(const stage of [branch.graph[1],fallback.graph[1],transfer.graph[1],missed.graph[1]]){
   for(const bin of stage.transfer)near(bin.parts.reduce((sum,p)=>sum+p,0),bin.p)
   const totals=[...stage.edges.map(e=>e.chance),stage.lost]
@@ -169,7 +222,7 @@ const split=distribution(s,new Map([
   ['IC/1/2',{start:zero,track:{...zero,mean:1}}],
   ['S/3/4',{start:uncertain,track:zero}]
 ]),plans[0]).graph[1].transfer[0]
-assert.equal(split.time,1439)
+assert.equal(split.time,1434)
 near(split.parts[0],normal(-.5))
 near(split.parts[1],normal(.5))
 const snapshot=JSON.parse(gunzipSync(fs.readFileSync('web/map/departures.json.gz')))

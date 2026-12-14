@@ -1,6 +1,19 @@
-param([switch]$Follow, [switch]$Setup, [string]$SshHost = 'root@65.109.129.216')
+param([switch]$Follow, [switch]$Setup, [string]$SshHost = $env:DSB_MIRROR_SSH_HOST)
 
 $ErrorActionPreference = 'Stop'
+# Local fallback for .env.mirror (ignored by Git). Never evaluate file contents.
+$settings = Join-Path (Split-Path $PSScriptRoot -Parent) '.env.mirror'
+if (!$SshHost -and (Test-Path -LiteralPath $settings)) {
+    foreach ($line in Get-Content -LiteralPath $settings) {
+        if ($line -match '^DSB_MIRROR_SSH_HOST=(.+)$') {
+            $SshHost = $Matches[1].Trim()
+            break
+        }
+    }
+}
+if (!$SshHost -or $SshHost -match '^-|\s') {
+    throw 'Set DSB_MIRROR_SSH_HOST in your environment or .env.mirror, or pass -SshHost user@host.'
+}
 Push-Location (Split-Path $PSScriptRoot -Parent)
 try {
     New-Item -ItemType Directory -Force data | Out-Null

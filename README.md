@@ -58,15 +58,23 @@ Older feeds mix forecasts and observations, so elapsed reports from those
 feeds are labelled as estimates.
 
 **Plan trip** opens `/map/plan.html` in a new tab. Search by station and
-Copenhagen departure time. The planner searches 12 hours ahead with up to
-three changes. It allows three minutes to change trains plus one minute per
-70 metres for walks between stations up to 750 metres apart. Straight-line
+Copenhagen departure or arrival time. The planner searches 12 hours ahead
+or back with up to three changes. It allows three minutes at the same station.
+For walks between stations up to 750 metres apart, it allows six minutes
+plus two minutes for each started 70 metres. Straight-line
 distances do not account for barriers or accessible paths.
 
 The graph assumes boarding the first train. It fits normal distributions to
 boarding delays and changes in delay during each run and intermediate wait,
 using the map's paired reports grouped by service class and directed stop
-pair. The planner propagates independent delay changes in quarter-minute
+pair. Both the map and planner weight the mean and sample SD by recency,
+scheduled departure and service day. Weight falls linearly to zero at 32
+days, measured from the earlier of today in Copenhagen and the service date.
+The same train number within 15 minutes gets 4×, otherwise departures
+within one hour get 3×, within two hours 2× and others 1×. The same day
+of the week gets 1.5×, weekday/weekend mismatches 0.5× and others 1×.
+The three factors multiply. Report counts include only positive weights.
+The planner propagates independent delay changes in quarter-minute
 intervals. Early arrivals are allowed. At each departure, probability before
 the later of scheduled departure and actual arrival moves to that instant.
 Each train's breakdown shows cumulative SD and on-time probability. The
@@ -170,8 +178,11 @@ There is no historical retrieval of events from before subscription.
 
 ## Local Kafka mirror
 
-On Windows with Docker Desktop and working SSH access to the VPS, run
-these PowerShell commands from the repository root.
+On Windows with Docker Desktop and working SSH access to the VPS, set
+`DSB_MIRROR_SSH_HOST` in your environment or put `DSB_MIRROR_SSH_HOST=user@host`
+in the Git-ignored `.env.mirror` at the repository root. The PowerShell
+script also accepts `-SshHost` as an override. The standalone Go command
+uses the environment variable or `-host`. Run from the repository root.
 
 ```powershell
 .\ops\mirror.ps1 -Setup   # Build or refresh the local stack and sync once

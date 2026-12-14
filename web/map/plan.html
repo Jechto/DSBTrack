@@ -3,13 +3,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Plan a trip · DSBTrack</title>
-<link rel="stylesheet" href="plan.css?v=2">
+<link rel="stylesheet" href="plan.css?v=5">
 <header><a href="/"><svg width="30" height="30" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#ed593c"/><path d="M10 6v20m12-20v6c0 6-12 5-12 12M22 26v-5" stroke="white" fill="none" stroke-width="3" stroke-linecap="round"/></svg>DSBTrack</a><a href="./">Track map ↗</a></header>
 <main>
 <h1>Plan a trip</h1>
 <p>Compare departures and see your chances of making each connection.</p>
 <form>
 <fieldset disabled>
+<div class="mode" role="group" aria-label="Search time">
+<button type="button" id="depart" aria-pressed="true">Depart at</button>
+<button type="button" id="arrive" aria-pressed="false">Arrive by</button>
+</div>
 <div class="station"><label for="from">From</label>
 <input type="search" id="from" placeholder="Odense" required autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="from-list">
 <div id="from-list" role="listbox" aria-label="Departure stations" hidden></div></div>
@@ -17,24 +21,29 @@
 <div class="station"><label for="to">To</label>
 <input type="search" id="to" placeholder="Klampenborg" required autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="to-list">
 <div id="to-list" role="listbox" aria-label="Destination stations" hidden></div></div>
-<label>Departure date<input type="date" id="date" required></label>
-<label>Copenhagen time<input type="time" id="time" required></label>
+<label><span id="date-label">Departure date</span><input type="date" id="date" required></label>
+<div class="clock"><label for="time">Copenhagen time</label>
+<input type="time" id="time" required>
+<button type="button" id="now" title="Use the current date and time in Copenhagen">Now</button></div>
 <button id="search">Search</button>
 </fieldset>
 </form>
 <p id="status" role="status">Loading stations…</p>
 <div id="options" aria-label="Departure options"></div>
 <div id="result"></div>
-<details><summary>How the estimates work</summary>
+<details><summary>How is this calculated?</summary>
+<div id="weighting-note"></div>
+<p>Depart at looks ahead 12 hours. Arrive by looks back 12 hours and lists the latest departures scheduled to reach your destination by the selected time, including walks. The percentage shows your chance of meeting that deadline. −1d means the previous day.</p>
 <p>Rejseplanen shows the published arrival for the planned final train. If the map has a matching delay report at search time, we show the operator’s updated arrival instead. This comparison assumes you make the planned connections. The median and 95% times include missed connections.</p>
-<p>We compare up to five departures within 12 hours, allowing three changes. Each change adds five minutes to the ranking. Allow three minutes at a station. For walks between stations up to 750 m apart, add a minute per 70 m. Distances are straight-line estimates. Check pedestrian access and platform locations.</p>
+<p>We compare up to five departures within 12 hours, allowing three changes. Each change adds five minutes to the ranking. Allow three minutes at the same station. Between stations up to 750 m apart, we allow six minutes plus two minutes per 70 m, rounded up. Distances are straight-line estimates. Check pedestrian access and platform locations.</p>
 <p>The graph assumes you board the first train. We compare arrival delays with the next train’s departure delays, including the time to change. Each branch shows the share of all journeys taking that train. If you miss it, we check later trains between the same stops for up to three hours within the search window. A dash means the available connections cover too few journeys to estimate that percentile.</p>
-<p>At search time we use the latest recorded arrival or departure for each train, even before your boarding station. Each new record resets the delay and its uncertainty. Older feeds combine forecasts and observations, so we treat elapsed reports as estimates. Search again to refresh the reports.</p>
+<p>Red +minutes show operator reports at search time. Forecasts for future stops can differ from the model. The model uses the latest recorded arrival or departure for each train, even before your boarding station. Each new record resets the delay and its uncertainty. Older feeds combine forecasts and observations, so we treat elapsed reports as estimates. Search again to refresh the reports.</p>
 <p>Without a report we start with the historical departure delay at your boarding station. For each section we measure the change in delay between departure and arrival. At intermediate stops we also measure the change during the wait. We group observations by service type and direction to the next stop, including forecasts.</p>
 <p>Trains can arrive early, but they wait until their scheduled departure. A late train can use its scheduled stop time to recover, but cannot leave before arriving. We apply these limits at every departure, including connections.</p>
 <p>We model delay changes as independent normal variables and carry the distribution forward in quarter-minute intervals. We recalculate the mean, standard deviation (SD) and on-time chance after each step. On time means arriving by the scheduled minute. The histogram hides very small tails. The minute list includes them.</p>
 <p>We allow early arrival only after an on-time departure from the preceding stop, and only as early as observed for that section after an on-time departure. Travel takes at least the shortest recorded running time. Missing estimates add zero delay and zero variance. A single observation uses zero SD. Delays can be correlated and small samples can overstate certainty. We exclude cancellations from the probability model.</p>
 </details>
 </main>
-<script src="plan.js?v=2"></script>
+<script src="weighting-note.js"></script>
+<script src="plan.js?v=6"></script>
 </html>

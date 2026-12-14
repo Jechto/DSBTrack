@@ -8,14 +8,43 @@ function sectionKey(s,trip,i){
   return group+'/'+id(i)+'/'+id(i+1)
 }
 
-function record(stat,value){
-  // Welford's sample variance
+function record(stat,value,w){
+  // Weighted Welford update. Equal weights recover the sample variance.
   const delta=value-stat.mean
-  stat.mean+=delta/++stat.n
-  stat.sumSquares+=delta*(value-stat.mean)
-  stat.variance=stat.n>1?stat.sumSquares/(stat.n-1):0
+  stat.n++
+  stat.weight+=w
+  stat.squaredWeights+=w*w
+  stat.mean+=delta*w/stat.weight
+  stat.sumSquares+=w*delta*(value-stat.mean)
+  stat.variance=stat.n>1?Math.max(0,stat.sumSquares/(stat.weight-stat.squaredWeights/stat.weight)):0
 }
-const emptyStat=()=>({n:0,mean:0,sumSquares:0,variance:0})
+const emptyStat=()=>({n:0,mean:0,sumSquares:0,variance:0,weight:0,squaredWeights:0})
+const weekday=day=>(day+3)%7 // Monday = 0
+function observationWeight(sample,number,dep,day,asOf){
+  const age=asOf-sample.day
+  if(age<0 || age>=32)return 0
+  const a=weekday(sample.day),b=weekday(day)
+  const calendar=a===b?1.5:(a<5)===(b<5)?1:.5
+  const gap=Math.abs(sample.dep-dep)%dayMinutes
+  const minutes=Math.min(gap,dayMinutes-gap)
+  const service=number && sample.number===number && minutes<=15?4:minutes<=60?3:minutes<=120?2:1
+  return (1-age/32)*calendar*service
+}
+function fitSection(samples,number,dep,day,asOf){
+  const stats={start:emptyStat(),track:emptyStat(),wait:emptyStat()}
+  for(const sample of samples){
+    const w=observationWeight(sample,number,dep,day,asOf)
+    if(!w)continue
+    if(sample.start!=null)record(stats.start,sample.start,w)
+    if(sample.wait!=null)record(stats.wait,sample.wait,w)
+    if(sample.track!=null){
+      record(stats.track,sample.track,w)
+      stats.track.fastest=Math.min(stats.track.fastest??Infinity,sample.duration)
+      if(sample.start===0)stats.track.earliest=Math.min(stats.track.earliest??0,sample.track)
+    }
+  }
+  return stats
+}
 function sectionStats({s,trips},history){
   const sections=new Map()
   if(!history)return sections
@@ -36,22 +65,22 @@ function sectionStats({s,trips},history){
         const event=[historyDataset(trip.line),trip.number||trip.path,src,dep,dst,arr].join('/')
         if(seen.has(event))continue
         seen.add(event)
-        if(!sections.has(key))sections.set(key,{start:emptyStat(),track:emptyStat(),wait:emptyStat()})
-        const stats=sections.get(key)
+        const sample={day:civilDay(date),number:trip.number,dep}
         const prefix=src+'/'+dep+'/'
         const departure=report.offsets.get(prefix+1)??report.offsets.get(prefix+5)
-        if(departure!=null && !report.offsets.has(prefix+2))record(stats.start,departure)
+        if(departure!=null && !report.offsets.has(prefix+2))sample.start=departure
         const track=historyPair(report,src,dep,dst,arr)
         if(!track.reason){
-          record(stats.track,track.delta)
-          const duration=arr-dep+track.delta
-          stats.track.fastest=Math.min(stats.track.fastest??Infinity,duration)
-          if(track.before===0)stats.track.earliest=Math.min(stats.track.earliest??0,track.after)
+          sample.track=track.delta
+          sample.duration=arr-dep+track.delta
         }
         if(i>0 && inTime!=null){
           const wait=historyWait(report,src,inTime,dep)
-          if(!wait.reason)record(stats.wait,wait.delta)
+          if(!wait.reason)sample.wait=wait.delta
         }
+        if(sample.start==null && sample.wait==null && sample.track==null)continue
+        if(!sections.has(key))sections.set(key,[])
+        sections.get(key).push(sample)
       }
     }
   }
@@ -117,7 +146,7 @@ function summarize(delays){
   return {mean,spread:Math.sqrt(Math.max(0,second-mean*mean)),onTime}
 }
 
-function rideDistribution(s,sections,{run:{trip,shift},i,j,dep,events={}},ready,onStep){
+function rideDistribution(s,sections,{run:{trip,shift},i,j,dep,events={},serviceDay,today},ready,onStep){
   const steps=[],missed=new Map()
   let delays=new Map([[0,1]]),chance=1
   function step(kind,k,stat,minute,scheduledMinutes){
@@ -156,7 +185,8 @@ function rideDistribution(s,sections,{run:{trip,shift},i,j,dep,events={}},ready,
   const startsAtArrival=events[start+'a'] && !events[start+'d']
   if(startsAtArrival)step('track',start,emptyStat(),trip.calls[start][1],0)
   for(let k=start;k<j;k++){
-    const stats=sections.get(sectionKey(s,trip,k))
+    const samples=sections.get(sectionKey(s,trip,k))
+    const stats=Array.isArray(samples)?fitSection(samples,trip.number,trip.calls[k][2],serviceDay,Math.min(serviceDay,today)):samples
     const kind=k===start && !startsAtArrival?'start':'wait'
     const [,arrival,departure]=trip.calls[k]
     step(kind,k,stats?.[kind]??emptyStat(),departure,kind==='wait'?departure-arrival:0)
@@ -167,9 +197,9 @@ function rideDistribution(s,sections,{run:{trip,shift},i,j,dep,events={}},ready,
 }
 
 // Keep per-stop histograms out of ordinary route searches.
-function stopDistributions(s,sections,trip){
+function stopDistributions(s,sections,trip,today=trip.serviceDay){
   const stops=trip.calls.map(()=>({}))
-  const ride={run:{trip,shift:0},i:0,j:stops.length-1,events:trip.events}
+  const ride={run:{trip,shift:0},i:0,j:stops.length-1,events:trip.events,serviceDay:trip.serviceDay,today}
   rideDistribution(s,sections,ride,null,(i,kind,delays,n,event)=>{
     const minutes=new Map()
     for(const [delay,p] of delays)addMass(minutes,Math.ceil(delay-1e-9),p)
@@ -179,7 +209,7 @@ function stopDistributions(s,sections,trip){
   return stops
 }
 
-function distribution(s,sections,stages,feed,date){
+function distribution(s,sections,stages,feed,date=s.first,today=civilDay(date)){
   let ready
   const graph=stages.map(({from,to,access,change,rides},index)=>{
     const arrivals=new Map(),edges=[],transfer=new Map()
@@ -196,14 +226,18 @@ function distribution(s,sections,stages,feed,date){
       const {dep,arr,run:{trip}}=ride
       const events=feed?trainEvents(s,trip.calls,liveNumber(trip.line,trip.number,trip.path),
         civilDay(date)*dayMinutes+ride.run.shift,feed):{}
-      const {steps,delays,chance,missed}=rideDistribution(s,sections,{...ride,events},ready)
+      const serviceDay=civilDay(date)+Math.floor(ride.run.shift/dayMinutes)
+      const {steps,delays,chance,missed}=rideDistribution(s,sections,{...ride,events,serviceDay,today},ready)
       if(ready)for(const [time,mass] of ready){
         assign(time,edges.length,Math.max(0,mass-(missed.get(time)||0)))
       }
       for(const [delay,p] of delays){
         addMass(arrivals,arr+delay+(change?.minutes||0),chance*p)
       }
-      edges.push({dep,arr,line:[trip.line,trip.number].filter(Boolean).join(' '),chance,steps})
+      // Operator forecasts are display-only. Only elapsed events reset the distribution.
+      const depDelay=events[ride.i+'d']?.delay??(feed?reportedDelay(s,trip,ride.i,date,dep,'d',feed.delays):0)
+      const arrDelay=events[ride.j+'a']?.delay??(feed?reportedDelay(s,trip,ride.j,date,arr,'a',feed.delays):0)
+      edges.push({dep,arr,depDelay,arrDelay,line:[trip.line,trip.number].filter(Boolean).join(' '),chance,steps})
       ready=missed
       if(!ready.size)break
     }

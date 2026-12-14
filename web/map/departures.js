@@ -398,7 +398,7 @@ function showLinks(path,midnight,stops,stamp){
     const jump=node('button','View '+service+' stops ↓')
     jump.className='link-jump'
     panel.append(jump)
-    linked.push({route,calls,line:other.line,stops:otherStops,progress,endpoint,service,index,detail,jump,otherIndex,
+    linked.push({route,calls,line:other.line,number:other.number,stops:otherStops,progress,endpoint,service,index,detail,jump,otherIndex,
       el:summary,liveID:liveNumber(other.line,other.number,other.path),call:calls[otherIndex],outgoing:onward || otherIndex===0})
   }
   return linked
