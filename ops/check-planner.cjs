@@ -7,6 +7,15 @@ for(const file of ['history-feed','planner','chances']){
   vm.runInThisContext(fs.readFileSync('web/map/'+file+'.js','utf8'),{filename:file})
 }
 
+for(const line of ['802','803','804','805','806']){
+  assert.equal(passengerLine(line),'ØT')
+  assert.equal(liveNumber(line,'1120',0),'800:1120')
+}
+assert.equal(passengerLine('RE'),'RE')
+assert.equal(reportedDelay({locations:[['København H',0,0,'8600626']]},
+  {line:'803',number:'1120',calls:[[0]]},0,'2026-12-15',1154,'d',
+  {'800:1120/8600626/2026-12-15T19:14/d':6}),6)
+
 // Transfer between two stations 111 metres apart across midnight.
 const s={
   first:'2026-12-01',calendars:{first:'10',second:'01'},metro:[],
@@ -129,12 +138,16 @@ const steps=result.graph[0].edges[0].steps
 // The fastest observed run bounds the lower tail of the fitted normal.
 assert.ok(steps[1].mean>5 && steps[1].mean<6)
 assert.deepEqual(steps.map(t=>t.sd),[0,10,2,3])
-near(steps[1].onTime,.30853754)
+near(steps[1].onTime,normal((3-5)/10))
+near(steps[1].bySchedule,normal(-5/10))
+assert.equal(summarize(new Map([[3,.6],[3.125,.4]])).onTime,.6)
+assert.equal(result.onTimeBy,result.scheduled+3)
 // Holding early trains changes the distribution carried into the next run.
 assert.ok(steps[2].mean>7)
 assert.ok(steps[3].mean>steps[2].mean-1)
 assert.ok(steps[3].spread<Math.sqrt(100+4+9))
 near(result.onTime,steps[3].onTime)
+near(result.bySchedule,steps[3].bySchedule)
 near(result.times.at(-1).total,1)
 const branch=distribution(s,stats,plans[0])
 near(branch.graph[1].edges[0].chance,.30853754)
@@ -213,13 +226,13 @@ for(const stop of estimated){
   for(const event of Object.values(stop))near(event.bins.reduce((sum,[,p])=>sum+p,0),1)
   if(stop.departure)assert.ok(stop.departure.bins.every(([minute])=>minute>=0))
 }
-near(estimated.at(-1).arrival.bins.filter(([m])=>m<=0).reduce((sum,[,p])=>sum+p,0),result.onTime)
+near(estimated.at(-1).arrival.bins.filter(([m])=>m<=3).reduce((sum,[,p])=>sum+p,0),result.onTime)
 assert.deepEqual(through.graph[0].edges[0].steps.map(step=>step.mean),[0,-4,0,0])
 assert.equal(through.times[0].time,1470)
 // A passenger ready at the scheduled minute catches every departure.
 const transfer=distribution(s,new Map([['S/3/4',{start:uncertain,track:zero}]]),plans[0])
 near(transfer.graph[1].edges[0].chance,1)
-near(transfer.onTime,.5)
+near(transfer.onTime,normal(3/2))
 assert.equal(transfer.times[0].time,1460)
 near(transfer.times.at(-1).total,1)
 // The transfer chart is anchored to the arrival before the ten-minute walk.
@@ -236,6 +249,35 @@ const split=distribution(s,new Map([
 assert.equal(split.time,1434)
 near(split.parts[0],normal(-.5))
 near(split.parts[1],normal(.5))
+// Compare the sorted transfer sweep to enumerating every possible pairing.
+// Include unsorted arrivals, an exact tie and a missed last departure.
+{
+  const ride=plans[0][1].rides[0]
+  const ready=new Map([[ride.dep+20,.1],[ride.dep,.2],[ride.dep+1.125,.4],[ride.dep-1,.3]])
+  const model=new Map([['S/3/4',{start:uncertain,track:zero}]])
+  const {chance,missed,delays}=rideDistribution(s,model,ride,ready)
+  const expected=new Map()
+  for(const [time,mass] of ready){
+    let miss=0
+    for(const [d,p] of departures){
+      if(time<=ride.dep+d)addMass(expected,d,p*mass)
+      else miss+=p*mass
+    }
+    near(missed.get(time)||0,miss)
+  }
+  near(chance,[...expected.values()].reduce((a,b)=>a+b,0))
+  for(const [d,p] of expected)near(delays.get(d)*chance,p)
+}
+// Off-grid arrival floors must retain their exact time even for wide inputs
+// that fall back to sparse accumulation.
+{
+  const model={...uncertain,mean:-2.3,fastest:17.2}
+  const mixed=advance(new Map([[1.1,.4],[3.3,.6]]),model,'track',18)
+  const sparse=advance(new Map([[1.1,.4],[3.3,.6],[20000,0]]),model,'track',18)
+  assert.ok(mixed.has(1.1+17.2-18))
+  assert.equal(mixed.size,sparse.size)
+  for(const [d,p] of mixed)near(p,sparse.get(d))
+}
 const snapshot=JSON.parse(gunzipSync(fs.readFileSync('web/map/departures.json.gz')))
 const rail=network(snapshot)
 const trips=routes(rail,timetable(rail,snapshot.first,480),'Odense','Klampenborg')

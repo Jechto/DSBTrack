@@ -18,8 +18,7 @@ function trafficTime(){
 
 // Reuse the published shape across services. Only snap the current point
 // to the rail network here. Full track matching runs on route selection.
-function corridor({path,line}){
-  const calls=schedule.paths[path],id=schedule.shapeIds[path]
+function corridor({path,line},calls=schedule.paths[path],id=schedule.shapeIds[path]){
   const shape=schedule.shapes[id]
   const direct=line.startsWith('Togbus') || !shape || shape.length<3
   const key=(direct?'direct':id)+'/'+calls.map(c=>c[0]).join(',')

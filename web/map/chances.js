@@ -30,7 +30,18 @@ function observationWeight(sample,number,dep,day,asOf){
   const service=number && sample.number===number && minutes<=15?4:minutes<=60?3:minutes<=120?2:1
   return (1-age/32)*calendar*service
 }
+// Each sample array belongs to one immutable feed revision. Cache fits only
+// on the server and bound entries even for many different search dates.
 function fitSection(samples,number,dep,day,asOf){
+  if(!samples.fits)return calculateFit(samples,number,dep,day,asOf)
+  const key=[number,dep,weekday(day),asOf].join('/')
+  if(!samples.fits.has(key)){
+    if(samples.fits.size>=64)samples.fits.delete(samples.fits.keys().next().value)
+    samples.fits.set(key,calculateFit(samples,number,dep,day,asOf))
+  }
+  return samples.fits.get(key)
+}
+function calculateFit(samples,number,dep,day,asOf){
   const stats={start:emptyStat(),track:emptyStat(),wait:emptyStat()}
   for(const sample of samples){
     const w=observationWeight(sample,number,dep,day,asOf)
@@ -105,6 +116,16 @@ function addMass(map,time,p){
 function advance(input,stat,kind,scheduledMinutes=0){
   const output=new Map(),kernels=new Map()
   const sd=Math.sqrt(stat.variance),scale=4
+  // Every unconstrained kernel lands on quarter-minute midpoints. Accumulate
+  // those in a dense array, keeping exact (possibly off-grid) floors separate.
+  let low=Infinity,high=-Infinity
+  if(sd)for(const prior of input.keys()){
+    low=Math.min(low,prior)
+    high=Math.max(high,prior)
+  }
+  const origin=Math.floor((low+stat.mean-6*sd)*scale)-1
+  const size=Math.ceil((high+stat.mean+6*sd)*scale)-origin+2
+  const bins=size>0 && size<=65536?new Float64Array(size):null
   for(const [prior,mass] of input){
     // A normal tail cannot imply negative travel time. Only an on-time
     // departure can arrive early, within observed limits for this section.
@@ -119,31 +140,44 @@ function advance(input,stat,kind,scheduledMinutes=0){
     const base=Math.floor(centre),fraction=Math.round((centre-base)*1e9)/1e9
     let kernel=kernels.get(fraction)
     if(!kernel){
-      kernel=[]
+      const weights=[]
       const width=sd*scale,last=Math.ceil(fraction+6*width)
+      const first=Math.floor(fraction-6*width)+1
       let previous=0
-      for(let m=Math.floor(fraction-6*width)+1;m<=last;m++){
+      for(let m=first;m<=last;m++){
         const total=m===last?1:normal((m-fraction)/width)
-        if(total>previous)kernel.push([m-.5,total-previous])
+        weights.push(Math.max(0,total-previous))
         previous=total
       }
+      kernel={first,weights}
       kernels.set(fraction,kernel)
     }
-    for(const [offset,p] of kernel){
-      addMass(output,Math.max(floor,(base+offset)/scale),mass*p)
+    const {first,weights}=kernel
+    const start=base+first
+    let i=0,held=0
+    while(i<weights.length && (start+i-.5)/scale<=floor)held+=weights[i++]*mass
+    addMass(output,floor,held)
+    if(bins){
+      for(;i<weights.length;i++)bins[start-origin+i]+=mass*weights[i]
+    }else{
+      for(;i<weights.length;i++)addMass(output,(start+i-.5)/scale,mass*weights[i])
     }
+  }
+  if(bins)for(let i=0;i<bins.length;i++){
+    if(bins[i])addMass(output,(origin+i-.5)/scale,bins[i])
   }
   return output
 }
 
 function summarize(delays){
-  let mean=0,second=0,onTime=0
+  let mean=0,second=0,onTime=0,bySchedule=0
   for(const [delay,p] of delays){
     mean+=delay*p
     second+=delay*delay*p
-    if(delay<=0)onTime+=p
+    if(delay<=stopGrace)onTime+=p
+    if(delay<=0)bySchedule+=p
   }
-  return {mean,spread:Math.sqrt(Math.max(0,second-mean*mean)),onTime}
+  return {mean,spread:Math.sqrt(Math.max(0,second-mean*mean)),onTime,bySchedule}
 }
 
 function rideDistribution(s,sections,{run:{trip,shift},i,j,dep,events={},serviceDay,today},ready,onStep){
@@ -155,17 +189,25 @@ function rideDistribution(s,sections,{run:{trip,shift},i,j,dep,events={},service
     if(k===i && kind!=='track' && ready){
       // A late train may rescue a connection. Only propagate departures
       // the passenger could board, preserving the delay of each one.
+      // Sweep both distributions once in time order. Passengers ready
+      // exactly at departure board. Accumulate misses directly so very
+      // unlikely later connections retain their small probability mass.
       const caught=new Map()
+      const arrivals=[...ready].sort((a,b)=>a[0]-b[0])
+      const departures=[...delays].sort((a,b)=>a[0]-b[0])
+      let i=0,available=0,gone=0
       chance=0
-      for(const [delay,p] of delays){
-        for(const [time,mass] of ready){
-          if(time>dep+delay)addMass(missed,time,mass*p)
-          else{
-            addMass(caught,delay,mass*p)
-            chance+=mass*p
-          }
+      for(const [delay,p] of departures){
+        while(i<arrivals.length && arrivals[i][0]<=dep+delay){
+          const [time,mass]=arrivals[i++]
+          available+=mass
+          addMass(missed,time,mass*gone)
         }
+        addMass(caught,delay,p*available)
+        chance+=p*available
+        gone+=p
       }
+      for(;i<arrivals.length;i++)addMass(missed,arrivals[i][0],arrivals[i][1]*gone)
       if(chance){
         for(const [delay,mass] of caught)caught.set(delay,mass/chance)
         delays=caught
@@ -237,7 +279,7 @@ function distribution(s,sections,stages,feed,date=s.first,today=civilDay(date)){
       // Operator forecasts are display-only. Only elapsed events reset the distribution.
       const depDelay=events[ride.i+'d']?.delay??(feed?reportedDelay(s,trip,ride.i,date,dep,'d',feed.delays):0)
       const arrDelay=events[ride.j+'a']?.delay??(feed?reportedDelay(s,trip,ride.j,date,arr,'a',feed.delays):0)
-      edges.push({dep,arr,depDelay,arrDelay,line:[trip.line,trip.number].filter(Boolean).join(' '),chance,steps})
+      edges.push({dep,arr,depDelay,arrDelay,line:[passengerLine(trip.line),trip.number].filter(Boolean).join(' '),chance,steps})
       ready=missed
       if(!ready.size)break
     }
@@ -253,6 +295,8 @@ function distribution(s,sections,stages,feed,date=s.first,today=civilDay(date)){
   let cumulative=0
   const times=[...minutes].sort(([a],[b])=>a-b).map(([time,p])=>({time,p,total:cumulative+=p}))
   const last=stages.at(-1),scheduled=last.rides[0].arr+(last.change?.minutes||0)
-  const onTime=times.filter(t=>t.time<=scheduled).at(-1)?.total??0
-  return {graph,times,scheduled,onTime}
+  const onTimeBy=scheduled+stopGrace
+  const onTime=times.findLast(t=>t.time<=onTimeBy)?.total??0
+  const bySchedule=times.findLast(t=>t.time<=scheduled)?.total??0
+  return {graph,times,scheduled,onTimeBy,onTime,bySchedule}
 }

@@ -38,10 +38,28 @@ services:
       kafka:
         condition: service_healthy
     volumes: [delay-data:/output]
+  analytics:
+    build:
+      context: ./web
+      target: analytics
+    networks: [activity]
+    volumes: [delay-data:/reports:ro]
+    restart: unless-stopped
+    mem_limit: 896m
+    read_only: true
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
   web:
+    depends_on:
+      analytics:
+        condition: service_healthy
     build: ./web
     networks: [activity]
-    depends_on: [delays]
     ports: ["127.0.0.1:8768:8080"]
     volumes: [delay-data:/reports:ro]
 networks:

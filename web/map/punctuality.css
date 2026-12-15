@@ -1,0 +1,7 @@
+/* Reserve space for both readings so switching never moves adjacent rows. */
+.punctuality-pair{display:grid}
+.punctuality-pair>*{grid-area:1/1}
+html:not([data-strict]) .punctuality-pair>:last-child,
+html[data-strict] .punctuality-pair>:first-child{visibility:hidden}
+#punctuality-mode{font:600 13px system-ui;color:#076e70;background:#edf6f5;border:1px solid #bdd6d6;border-radius:7px;padding:5px 8px;cursor:pointer;margin-bottom:8px}
+#journey:not(.expanded) #punctuality-mode,main:not(:has(#options button)) #punctuality-mode{display:none}

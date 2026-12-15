@@ -3,7 +3,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Plan a trip · DSBTrack</title>
-<link rel="stylesheet" href="plan.css?v=9">
+<link rel="stylesheet" href="plan.css?v=10">
+<link rel="stylesheet" href="punctuality.css">
 <header><a href="/"><svg width="30" height="30" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#ed593c"/><path d="M10 6v20m12-20v6c0 6-12 5-12 12M22 26v-5" stroke="white" fill="none" stroke-width="3" stroke-linecap="round"/></svg>DSBTrack</a><a href="./">Track map ↗</a></header>
 <main>
 <h1>Plan a trip</h1>
@@ -29,10 +30,12 @@
 </fieldset>
 </form>
 <p id="status" role="status">Loading stations…</p>
+<select id="punctuality-mode" aria-label="Punctuality display"></select>
 <div id="options" aria-label="Departure options"></div>
 <div id="result"></div>
 <details><summary>How is this calculated?</summary>
 <div id="weighting-note"></div>
+<p>“By schedule” includes early and exactly punctual trains. “On time” also includes the next 3 minutes, shown in white. Choose either measure to pause the comparison. Connections and your chosen “Arrive by” deadline still use exact times.</p>
 <p>Depart at looks ahead 12 hours. Arrive by looks back 12 hours and lists the latest departures scheduled to reach your destination by the selected time, including walks. The percentage shows your chance of meeting that deadline. −1d means the previous day.</p>
 <p>Rejseplanen shows the published arrival for the planned final train. If the map has a matching delay report at search time, we show the operator’s updated arrival instead. This comparison assumes you make the planned connections. The median and 95% times include missed connections.</p>
 <p>We compare up to five departures within 12 hours, allowing three changes. Each change adds five minutes to the ranking. Allow three minutes at the same station. Between stations up to 750 m apart, we allow six minutes plus two minutes per 70 m, rounded up. Distances are straight-line estimates. Check pedestrian access and platform locations.</p>
@@ -41,9 +44,10 @@
 <p>Without a report we start with the historical departure delay at your boarding station. For each section we measure the change in delay between departure and arrival. At intermediate stops we also measure the change during the wait. We group observations by service type and direction to the next stop, including forecasts.</p>
 <p>Trains can arrive early, but they wait until their scheduled departure. A late train can use its scheduled stop time to recover, but cannot leave before arriving. We apply these limits at every departure, including connections.</p>
 <p>We carry the full delay distribution forward in quarter-minute intervals. We model changes in delay as independent normal variables. A train can lose time during a stop and make it up on the next stretch. Each on-time percentage refers to that specific arrival or departure. We recalculate the mean and standard deviation (SD) after each step. The histogram hides very small tails. The minute list includes them.</p>
-<p>We allow early arrival only after an on-time departure from the preceding stop, and only as early as observed for that section after an on-time departure. Travel takes at least the shortest recorded running time. Missing estimates add zero delay and zero variance. A single observation uses zero SD. Delays can be correlated and small samples can overstate certainty. We exclude cancellations from the probability model.</p>
+<p>We allow early arrival only after departing exactly on schedule from the preceding stop, and only as early as observed for that section after a scheduled departure. Travel takes at least the shortest recorded running time. Missing estimates add zero delay and zero variance. A single observation uses zero SD. Delays can be correlated and small samples can overstate certainty. We exclude cancellations from the probability model.</p>
 </details>
 </main>
 <script src="weighting-note.js?v=2"></script>
-<script src="plan.js?v=9"></script>
+<script src="punctuality.js"></script>
+<script src="plan.js?v=14"></script>
 </html>

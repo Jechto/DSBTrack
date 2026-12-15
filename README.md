@@ -2,6 +2,45 @@
 
 Independent Danish rail delay project. The public page at https://dsb.jechto.com has a web health endpoint at /healthz. A private [Go ingester](ingest/README.md) forwards Azure Service Bus messages to a single Kafka broker with up to 365 days of retention. The web endpoint checks only the website.
 
+## Map and planner API
+
+The browser connects to nginx. It has no Kafka connection. The existing Go
+consumers read Kafka and atomically publish JSON snapshots on a shared
+volume. The private `analytics` service mounts that volume read-only.
+Its Go HTTP gateway starts a long-running Node.js worker over private pipes.
+The worker loads the GTFS timetable once and checks for changed snapshots
+every five seconds. It matches reports to trains and indexes historical
+samples by service class and directed section. Weighted fits are reused
+within a history revision. The worker runs the same probability model for
+the planner and the train foldout. There is one compute slot, a bounded
+request queue and a 24 MiB response cache. Overload returns HTTP 503.
+
+- `/api/geometry` and `/api/stations` support conditional requests.
+  The map loads compact train patterns for the selected day and overnight
+  services from `/api/trains`. The browser still interpolates movement.
+- `/api/board` returns references for one station. `/api/train` supplies
+  linked trains. `/api/charts` returns grouped bars and percentiles or
+  just a key when the inputs are unchanged.
+- `/api/live` accepts a previous revision. A null change removes a delay.
+  After ten revisions or a restart the client can receive a full refresh.
+- `/api/sections` returns counts and histograms for a line, metric and window.
+  The map groups routes by track direction for display.
+- `/api/plan` returns the journey options and their distributions. The
+  station picker caches names locally. A new search needs the API.
+  Plan, chart and live responses use no-store downstream. The gateway
+  reuses identical results for 10, 10 and 3 seconds respectively.
+
+The legacy snapshot URLs remain available for existing tools. Neither page
+needs to download the bulk timetable, raw history or raw live snapshot.
+Run `node ops/check-api.cjs data/snapshots data/later.json` with
+`history.json` and `delays.json` from the same timetable period in
+`data/snapshots` and a subsequent delays snapshot. This checks live
+reconstruction and compares payload sizes using uniform gzip level 6.
+To measure nginx transfer sizes, use `curl -H "Accept-Encoding: gzip" -o /dev/null -w "%{size_download}" URL` for each response.
+The legacy JSON locations use a different compression level. Exclude
+unchanged assets, map tiles and the activity stream when comparing API
+payloads. Browser and CDN cache hits can avoid entire transfers.
+
 ## Track map
 
 Open `/map/` to browse the railway and scheduled passenger departures. Run
@@ -25,14 +64,13 @@ startup and follows SIRI datasets 785, 787, 789, 800 and 801. The worker
 uses the history rail filters and publishes `/map/delays.json`. Positive
 offsets keep the legacy DSB key or a dataset prefix for other operators.
 NT uses a separate service-day call pattern including on-time and early
-reports so the browser can match a unique timetable path and rebase times.
+reports so the analytics worker can match a unique timetable path and rebase times.
 Only positive delays appear on the map.
 The browser refreshes every 20 seconds. Each match requires a train identifier,
 stop ID, local scheduled date and minute, and arrival or departure event.
 Estimates expire after 20 minutes and recorded calls after six hours.
 An unmarked time is the published schedule and does not guarantee punctuality.
-The time slider does not replay historical updates. A static preview works
-without the delay service.
+The time slider does not replay historical updates. A timetable-only preview needs analytics and web but no delay service.
 
 The desktop odometer tracks the latest rail report of a new or increased
 arrival or departure delay in whole minutes. The first snapshot uses the
@@ -112,7 +150,7 @@ An estimate of five minutes late stays at +5 unless corrected or invalidated.
 This historical fallback does not change live tracking.
 Both delay workers treat omitted times as unchanged for that event.
 An omission never renews a live estimate. Explicit corrections, cancellations
-and accuracy flags still apply. The map joins offsets by service date,
+and accuracy flags still apply. The analytics worker joins offsets by service date,
 operator feed, number, station, event and scheduled minute. NT has a
 [separate timetable match](DELAY-HISTORY.md#regional-preview) for changed
 train numbers. Each scheduled leg must fit
@@ -249,7 +287,11 @@ The host installs ops/deploy.sh as /usr/local/sbin/dsbtrack-deploy and the two s
 
 For a new host, adjust the mount and staging paths, create the external Docker network, attach the proxy persistently, merge the Caddy fragment, install the script and units, and enable the timer with systemctl enable --now dsbtrack-deploy.timer.
 
-For a local preview, run docker build -t dsbtrack-preview web and docker run --rm -p 127.0.0.1:8080:8080 dsbtrack-preview.
+For a timetable-only preview, run
+`docker compose -p dsb-preview -f compose.mirror.yaml up -d --build --no-deps analytics web`
+and open [the map](http://127.0.0.1:8768/map/) or
+[the planner](http://127.0.0.1:8768/map/plan.html). Stop the regular mirror
+first if it already occupies that port.
 
 ## Monitoring
 

@@ -14,7 +14,7 @@ const clockDate=$('#date'),clockTime=$('#time'),slider=$('#slider'),board=$('#de
 let schedule,firstDay,lastDay,chosen,following=true,cacheKey,rows=[],cursor=0
 let state='Loading departures…'
 let classifiedDay
-let reports={},stopFeed
+let reports={},liveRevision,refreshing=false
 const reportedNumbers=new Map()
 function delay(number,id,at,kind){
   if(!number || at==null)return 0
@@ -32,18 +32,21 @@ function setTime(el,text,minutes){
   }
 }
 async function refreshDelays(){
-  let feed=null
+  if(refreshing||historyMode||document.hidden||!schedule)return
+  refreshing=true
+  let next={}
   try{
-    const response=await fetch('delays.json',{cache:'no-store',signal:AbortSignal.timeout(10000)})
-    if(response.ok){
-      const data=await response.json()
-      if(Math.abs(Date.now()/1000-data.updated)<90 && data.delays && schedule){
-        feed=eventFeed(data,[...trafficIndex.values()].filter(t=>historyDataset(t.line)==='787'),schedule)
+    const data=await mapAPI('live',liveRevision?{since:liveRevision}:{})
+    if(data.since && data.since===liveRevision){
+      next={...reports}
+      for(const [key,value] of Object.entries(data.changes)){
+        if(value==null)delete next[key]
+        else next[key]=value
       }
-    }
-  }catch{ /* Static previews and offline maps retain the timetable. */ }
-  stopFeed=feed
-  const next=feed?.delays??{}
+    }else next=data.delays||{}
+    liveRevision=data.revision
+  }catch{liveRevision=null}
+  finally{refreshing=false}
   if(JSON.stringify(next)===JSON.stringify(reports)){
     if(journey && !stopKey.hidden)requestStopCharts()
     return
@@ -113,19 +116,18 @@ function runsOn(day,minute,service){
 }
 function classifyStations(day,force=false){
   if(!schedule || (!force && classifiedDay===day))return
-  if(classifiedDay!==day)loadMetroDay(day)
+  if(schedule.day!==day && day>=firstDay && day<=lastDay){
+    loadDay(day)
+    return
+  }
   classifiedDay=day
   stationClasses.clear()
   if(!activeServices.size && day>=firstDay && day<=lastDay){
-    for(const [name,calls] of Object.entries(schedule.boards)){
-      let rank=-1
-      for(const [minute,service,line] of calls){
-        if(!runsOn(day,minute,service))continue
-        rank=Math.max(rank,priority.indexOf(serviceClass(line)))
-        if(rank===priority.length-1)break
-      }
+    for(const [name,lines] of Object.entries(schedule.classes)){
+      const rank=Math.max(...lines.map(line=>priority.indexOf(serviceClass(line))))
       if(rank>=0)stationClasses.set(name,priority[rank])
     }
+    for(const name of metroNames.values())if(schedule.boards[name]?.some(([m,s])=>runsOn(day,m,s)))stationClasses.set(name,'M')
   }
   // The departure board omits final stops and set-down-only calls.
   if(activeServices.size){
@@ -198,7 +200,13 @@ function renderBoard(){
     board.textContent='Timetable available '+schedule.first+' – '+schedule.last
     return
   }
-  if(!schedule.boards[current.name]){
+  if(schedule.day!==day){board.textContent=state;return}
+  if(!Object.hasOwn(schedule.boards,current.name)){
+    board.textContent='Loading departures…'
+    loadStation(current.name,day)
+    return
+  }
+  if(!schedule.boards[current.name].length){
     board.textContent='No rail timetable for this station.'
     return
   }
@@ -221,11 +229,11 @@ function renderBoard(){
 }
 function serviceBadge(line,number){
   // Rejseplanen uses numeric route codes for GoCollective in the GTFS feed.
-  const prefix=({'030':'RA','031':'RA',RX:'Rex',RE:'Re'})[line]??line
+  const prefix=({'030':'RA','031':'RA',RX:'Rex',RE:'Re'})[line]??passengerLine(line)
   const numbered=/^(ICL\+?|IC|Re|RA|Rex|EC|ECE|ICE|RJ)$/.test(prefix)
-  const train=node('span',numbered?prefix+number:prefix)
+  const train=node('span',prefix==='ØT' && number?'ØT '+number:numbered?prefix+number:prefix)
   train.className='service'
-  train.dataset.line=prefix==='RA'?'RA':line
+  train.dataset.line=prefix==='RA'||prefix==='ØT'?prefix:line
   if(number)train.title=prefix+' · '+(line.startsWith('Togbus')?'Trip ':'Train ')+number
   return train
 }
@@ -337,14 +345,75 @@ function loadMetroDay(day){
   cacheKey=null
 }
 
+async function mapAPI(endpoint,params={}){
+  if(schedule?.version && endpoint!=='live')params.v=schedule.version
+  const response=await fetch('/api/'+endpoint+'?'+new URLSearchParams(params),{signal:AbortSignal.timeout(25000)})
+  if(!response.ok)throw Error(response.status)
+  return response.json()
+}
+let loadingDay,dayTimer
+function loadDay(day){
+  if(loadingDay===day)return
+  loadingDay=day
+  clearTimeout(dayTimer)
+  dayTimer=setTimeout(async()=>{
+    try{
+      const data=await mapAPI('trains',{day})
+      if(day!==Math.floor(chosen/dayMinutes)||loadingDay!==day)return
+      trafficIndex.clear()
+      movementCache.clear()
+      schedule.paths=Array(metroStart)
+      schedule.shapeIds=Array(metroStart)
+      schedule.boards=Object.create(null)
+      for(const [path,service,line,number,destination,index,shape,start,pattern] of data.runs){
+        const calls=data.patterns[pattern].map(([id,a,d])=>[id,a==null?null:a+start,d==null?null:d+start])
+        schedule.paths[path]=calls
+        schedule.shapeIds[path]=shape
+        trafficIndex.set(path,{service,line,number,destination,path,index,liveID:liveNumber(line,number,path),start,end:calls.at(-1)[1]})
+      }
+      schedule.classes=data.classes
+      schedule.metro=data.metro
+      loadMetroDay(day)
+      schedule.day=day
+      classifyStations(day,true)
+      renderBoard()
+    }catch(error){
+      console.error(error)
+      state='Timetable unavailable. Reload to try again.'
+      if(current)board.textContent=state
+    }finally{if(loadingDay===day)loadingDay=null}
+  },80)
+}
+const loadingBoards=new Set()
+async function loadStation(station,day){
+  const key=station+'|'+day
+  if(loadingBoards.has(key))return
+  loadingBoards.add(key)
+  try{
+    const entries=await mapAPI('board',{station,day})
+    if(schedule.day!==day)return
+    schedule.boards[station]=entries.flatMap(([path,index,dest])=>{
+      const t=trafficIndex.get(path)
+      return t?[[schedule.paths[path][index][2],t.service,t.line,t.number,dest,path,index]]:[]
+    })
+    if(current?.name===station&&!journey)renderBoard()
+  }catch{
+    if(current?.name===station)board.textContent='Departures unavailable. Select the station to retry.'
+  }finally{loadingBoards.delete(key)}
+}
 async function loadBoard(){
   try{
-    const response=await fetch('departures.json.gz?v=6')
-    if(!response.ok)throw Error(response.statusText)
-    const stream=response.body.pipeThrough(new DecompressionStream('gzip'))
-    schedule=await new Response(stream).json()
+    schedule=await mapAPI('geometry')
+    for(const [id,deltas] of Object.entries(schedule.shapes)){
+      let x=0,y=0
+      const points=[]
+      for(let i=0;i<deltas.length;i+=2)points.push([(x+=deltas[i])/1e6,(y+=deltas[i+1])/1e6])
+      schedule.shapes[id]=points
+    }
+    schedule.paths=Array(schedule.pathCount)
+    schedule.shapeIds=[]
+    schedule.boards=Object.create(null)
     initUrban()
-    indexTraffic()
     firstDay=civilDay(schedule.first)
     lastDay=civilDay(schedule.last)
     clockDate.min=schedule.first
@@ -363,16 +432,13 @@ loadBoard().then(refreshDelays)
 setInterval(refreshDelays,20000)
 
 const stopName=name=>name.replace(/\s*\((?:togbus|Metro|(?:Odense )?Letbane)\)$/i,'').replace(/ St\.$/,'')
-let linkDay,links
-function showLinks(path,midnight,stops,stamp){
+let selection=0
+function showLinks(links,stops,stamp){
   const panel=$('#trip-links')
   const linked=[]
   panel.replaceChildren()
-  if(linkDay!==midnight){
-    links=trainLinks(schedule,midnight/dayMinutes-firstDay)
-    linkDay=midnight
-  }
-  for(const {index,other,otherIndex,kind} of links.get(path)||[]){
+  for(const {index,other,otherIndex,kind} of links){
+    schedule.shapeIds[other.path]=other.shape
     const stop=stops[index],calls=other.calls
     const place=call=>stopName(schedule.locations[call[0]][0])
     const service=other.line+other.number
@@ -440,18 +506,26 @@ function refreshJourneyTimes(){
   })
   const hasDelay=$('#journey em')!==null
   if(changed)journey.chartWindow=null
-  $('#trip-date').textContent=shortDay.format(midnight*60000)+(hasDelay?' · Delay +min':' · Scheduled')
+  const scheduled=historyDataset(journey.line)==='800'?' · Timetable only':' · Scheduled'
+  $('#trip-date').textContent=shortDay.format(midnight*60000)+(hasDelay?' · Delay +min':scheduled)
   return changed
 }
 
-function openJourney({at,path,index,line,number},badge,destination,row){
+async function openJourney({at,path,index,line,number},badge,destination,row){
   const calls=schedule.paths[path]
   // GTFS carries departures past midnight as 24:xx and later.
   const midnight=at-calls[index][2]
   const stops=journeyStops(calls)
   const route=journeyRoute(path,stops,line.startsWith('Togbus'))
-  const linked=showLinks(path,midnight,stops,stamp)
-  journey={route,calls,stops,linked,midnight,number,liveID:liveNumber(line,number,path),openedAt:chosen,index,focus:index,center:map.getCenter(),zoom:map.getZoom(),row,scroll:board.scrollTop}
+  const request=++selection,station=current,minute=chosen
+  let links=[]
+  if(line==='IC'||line==='ICL'){
+    try{links=(await mapAPI('train',{path,day:midnight/dayMinutes})).linked}
+    catch(error){console.warn('Coupling information unavailable',error)}
+    if(request!==selection||current!==station||minute!==chosen||historyMode)return
+  }
+  const linked=showLinks(links,stops,stamp)
+  journey={path,route,calls,stops,linked,midnight,number,liveID:liveNumber(line,number,path),openedAt:chosen,index,focus:index,center:map.getCenter(),zoom:map.getZoom(),row,scroll:board.scrollTop}
   $('section').hidden=false
   $('#station-board').hidden=true
   $('#journey').hidden=false

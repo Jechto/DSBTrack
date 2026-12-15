@@ -1,6 +1,7 @@
 const stopToggle=$('#stop-toggle'),stopKey=$('#stop-key')
-let stopWorker,stopRequest=0
+let stopRequest=0
 function resetStopCharts(){
+  clearInterval(punctualityTimer)
   stopRequest++
   stopToggle.setAttribute('aria-expanded','false')
   stopKey.hidden=true
@@ -9,11 +10,6 @@ function resetStopCharts(){
 }
 function stopPercent(p){
   return p>0 && p<.01?'<1%':p<1-1e-8 && p>.99?'>99%':Math.round(p*100)+'%'
-}
-function stopQuantile(bins,q){
-  let sum=0
-  for(const [minute,p] of bins)if((sum+=p)>=q-1e-9)return minute
-  return bins.at(-1)[0]
 }
 function stopReading(event,scheduled,reportedDelay){
   if(event.event)return {
@@ -24,11 +20,11 @@ function stopReading(event,scheduled,reportedDelay){
   if(reportedDelay>0)return {time:scheduled+reportedDelay,label:'Reported'}
   return {time:scheduled,label:'Scheduled'}
 }
-function stopChart(event,scheduled,kind,width,reportedDelay){
+function stopChart(event,scheduled,kind,width,reportedDelay,scheduleOnly){
   const cell=node('span','')
   cell.className='stop-chart'
   if(!event || scheduled==null)return cell
-  if(event.past || event.event){
+  if(event.past || event.event || scheduleOnly){
     const reading=stopReading(event,scheduled,reportedDelay)
     const label=reading.label,time=stamp(reading.time)
     cell.classList.add('known')
@@ -38,26 +34,28 @@ function stopChart(event,scheduled,kind,width,reportedDelay){
     cell.setAttribute('aria-label',kind+' '+time+' · '+label)
     return cell
   }
-  const {bins,n}=event
+  const {groups,n,median,p95}=event
   const bars=node('span','')
   bars.className='stop-bars'
-  const groups=Array(25).fill(0)
-  for(const [m,p] of bins)groups[Math.min(24,Math.max(0,Math.ceil(m/width)))]+=p
   const peak=Math.max(...groups)
-  const summary=stamp(scheduled+stopQuantile(bins,.5))+' / '+stamp(scheduled+stopQuantile(bins,.95))
+  const summary=stamp(scheduled+median)+' / '+stamp(scheduled+p95)
   const suffix=n?'':' *'
-  const onTime='On-time: '+stopPercent(groups[0])+suffix
+  const onTime='On time: '+stopPercent(groups[0]+groups[1])+suffix
   const info=node('span',summary)
-  const chance=node('strong',onTime)
+  const strict='Strict: '+stopPercent(groups[0])+suffix
+  const comparison=punctualityPair(onTime,strict)
+  const chance=node('strong','')
+  chance.append(comparison)
   bars.onpointerleave=()=>{
     info.textContent=summary
-    chance.textContent=onTime
+    chance.replaceChildren(comparison)
   }
   groups.forEach((p,i)=>{
     const bar=node('span','')
     bar.style.setProperty('--height',100*p/peak+'%')
-    const last=scheduled+i*width
-    const range=i===0?'By '+stamp(scheduled):i===24?'From '+stamp(last-width+1):
+    const last=scheduled+stopGrace+(i-1)*width
+    const range=i===0?'By '+stamp(scheduled):i===1?stamp(scheduled+1)+' – '+stamp(scheduled+stopGrace):
+      i===24?'From '+stamp(last-width+1):
       width===1?stamp(last):stamp(last-width+1)+' – '+stamp(last)
     bar.onpointerenter=()=>{
       info.textContent=range
@@ -65,7 +63,7 @@ function stopChart(event,scheduled,kind,width,reportedDelay){
     }
     bars.append(bar)
   })
-  cell.setAttribute('aria-label',kind+' median / 95% by '+summary+', '+onTime)
+  cell.setAttribute('aria-label',kind+' median / 95% by '+summary+', '+onTime+' (through +'+stopGrace+' min), '+strict+' (by schedule)')
   cell.append(bars,info,chance)
   return cell
 }
@@ -85,22 +83,25 @@ function renderStopCharts(){
   const profiles=journey.profiles.map((profile,t)=>upcomingStops(profile,trips[t].times,minute))
   const all=profiles.flatMap(stops=>stops.flatMap(stop=>Object.values(stop))).filter(e=>e && !e.past)
   const events=all.filter(e=>!e.event)
-  const width=Math.max(1,Math.ceil(Math.max(0,...events.map(e=>stopQuantile(e.bins,.995)))/23))
+  const scheduleOnly=historyDataset(journey.line)==='800' && events.length &&
+    all.every(e=>!e.n && !e.event)
+  const width=journey.chartWidth
   profiles.forEach((profile,t)=>profile.forEach((event,i)=>{
     const stop=trips[t].stops[i]
     stop.row.querySelectorAll('.stop-chart').forEach(cell=>cell.remove())
-    stop.row.append(stopChart(event.arrival,stop.arrival,'Arrival',width,stop.lateIn),
-      stopChart(event.departure,stop.departure,'Departure',width,stop.lateOut))
+    stop.row.append(stopChart(event.arrival,stop.arrival,'Arrival',width,stop.lateIn,scheduleOnly),
+      stopChart(event.departure,stop.departure,'Departure',width,stop.lateOut,scheduleOnly))
   }))
   const missing=events.some(e=>!e.n)
   stopKey.textContent=all.length===events.length?'Historical estimates from the first stop':
     all.some(e=>e.event?.source==='Reported')?'Using elapsed reports as estimates':'Using recorded times'
-  if(events.length)stopKey.append(' · Median / 95% by · On time')
+  if(events.length)stopKey.append(' · Median / 95% by · On time allows +'+stopGrace+' min · Strict means by schedule')
   else stopKey.textContent='No upcoming arrivals or departures.'
   const legend=node('div','')
-  legend.append(node('span','On time or early'),node('span','Late · '+width+' min per bar'))
+  legend.append(node('span','Scheduled or earlier'),node('span','+1–'+stopGrace+' min'),node('span','Late · '+width+' min per bar'))
   if(events.length)stopKey.append(legend)
   if(missing)stopKey.append(node('div','* Missing history for this step. Assumed 0 min additional delay.'))
+  if(scheduleOnly)stopKey.textContent='No delay history available. Times follow the timetable unless a delay is reported.'
   journey.chartWindow=chartWindow(minute)
   if(initial && !stopKey.hidden)centerRow(journey.focus,journey.focusTrip||journey)
 }
@@ -117,52 +118,36 @@ function stopChartError(message){
   document.querySelectorAll('#calls .stop-chart').forEach(cell=>cell.remove())
   stopKey.textContent=message+' Collapse and reopen to retry.'
 }
-function requestStopCharts(){
-  const stopTrips=[journey,...journey.linked].map(({line,number,calls,liveID})=>({
-    line,number,calls,serviceDay:journey.midnight/dayMinutes,
-    events:trainEvents(schedule,calls,liveID,journey.midnight,stopFeed)
-  }))
-  const key=JSON.stringify(stopTrips.map(t=>t.events))
-  if(key===journey.chartKey){
-    if(journey.pendingCharts)return
-    if(journey.profiles){
-      refreshChartWindow()
-      return
-    }
-  }
-  journey.chartKey=key
+async function requestStopCharts(){
+  if(journey.pendingCharts)return
+  const {path,midnight,chartKey}=journey
+  if(path>=metroStart)return stopChartError('Delay history unavailable for metro trains.')
   if(!journey.profiles)stopKey.textContent='Calculating stop distributions…'
-  journey.profiles=null
   const request=++stopRequest
   journey.pendingCharts=true
-  if(!stopWorker){
-    stopWorker=new Worker('plan-worker.js?v=7')
-    stopWorker.onmessage=({data})=>{
-      if(!journey || data.request!==stopRequest)return
-      journey.pendingCharts=false
-      if(data.profiles){
-        journey.profiles=data.profiles
-        renderStopCharts()
-      }
-      else stopChartError('Delay history unavailable.')
-      if(data.error){stopWorker.terminate();stopWorker=null}
-    }
-    stopWorker.onerror=()=>{
-      stopWorker.terminate()
-      stopWorker=null
-      if(!journey)return
-      journey.pendingCharts=false
-      stopChartError('Could not load distributions.')
-    }
-  }
-  stopWorker.postMessage({stopTrips,request})
+  try{
+    const data=await mapAPI('charts',{path,day:midnight/dayMinutes,key:chartKey||''})
+    if(!journey||request!==stopRequest)return
+    if(data.error)return stopChartError(data.error)
+    if(data.profiles){
+      journey.chartKey=data.key
+      journey.chartWidth=data.width
+      journey.profiles=data.profiles
+      renderStopCharts()
+    }else refreshChartWindow()
+  }catch{
+    if(journey&&request===stopRequest)stopChartError('Could not load distributions.')
+  }finally{if(journey&&request===stopRequest)journey.pendingCharts=false}
 }
 stopToggle.onclick=()=>{
   const open=stopKey.hidden
   stopToggle.setAttribute('aria-expanded',String(open))
   stopKey.hidden=!open
   $('#journey').classList.toggle('expanded',open)
-  if(open)requestStopCharts()
+  if(open){
+    resetPunctuality()
+    requestStopCharts()
+  }else clearInterval(punctualityTimer)
   centerRow(journey.focus,journey.focusTrip||journey)
   draw()
 }

@@ -16,7 +16,17 @@ offsets.set('63/2/1020/a',10)
 offsets.set('63/2/1022/d',12)
 const times=movementTimes(calls,'63',0)
 context.$=()=>({})
+vm.runInContext(fs.readFileSync(path.join(__dirname,'../web/map/history-feed.js'),'utf8'),context)
 vm.runInContext(fs.readFileSync(path.join(__dirname,'../web/map/stop-charts.js'),'utf8'),context)
+vm.runInContext(fs.readFileSync(path.join(__dirname,'../web/api/bins.js'),'utf8'),context)
+// The white bar always covers +1 through +3, even with wide late bins.
+for(const width of [1,3,7]){
+  const groups=context.stopGroups([[-1,.1],[0,.1],[1,.2],[3,.1],[4,.1],[3+width,.1],[4+width,.1],[300,.2]],width)
+  assert.equal(groups[0]+groups[1],.5)
+  assert.equal(groups[2],.2)
+  assert.equal(groups[3],.1)
+  assert.equal(groups[24],.2)
+}
 const forecast={bins:[[0,1]]},recorded={event:{delay:10,source:'Recorded'}}
 const profile=[{departure:forecast},{arrival:forecast,departure:forecast},{arrival:forecast}]
 const during=context.upcomingStops(profile,times,1032)

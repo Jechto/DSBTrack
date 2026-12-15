@@ -1,3 +1,6 @@
+// Used only for punctuality percentages on train charts and in the planner.
+const stopGrace=3
+
 // The same train number can refer to unrelated journeys on different feeds.
 const historyOperators={'785':'DSB','787':'NT','789':'DSB Vores Tog','800':'Skånetrafiken','801':'DSB S-tog'}
 function historyDataset(line){
@@ -6,6 +9,11 @@ function historyDataset(line){
   if(line==='030'||line==='031'||line==='RX')return '789'
   if(/^80[2-6]$/.test(line))return '800'
   return '785'
+}
+
+// Keep the GTFS route code for matching, but show the passenger-facing product.
+function passengerLine(line){
+  return historyDataset(line)==='800'?'ØT':line
 }
 
 // Keep legacy DSB keys. NT uses the matched path rather than its feed number.

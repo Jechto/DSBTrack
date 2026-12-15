@@ -74,6 +74,7 @@ section em{font-style:normal;color:#ac310b;font-weight:750;font-size:12px;white-
 .service{background:#265561;color:white;box-shadow:inset 0 0 0 1px #122d391a}
 [data-line="IC"]{background:#ec3400}
 [data-line="ICL"]{background:#fdba58;color:black}
+[data-line="ØT"]{background:#ff922b;color:#17262e;white-space:nowrap}
 [data-line="ICL+"]{background:#f28596;color:black}
 [data-line="RE"]{background:#50ae30}
 [data-line="EC"],[data-line="ICE"],[data-line="ECE"],[data-line="RJ"]{background:#2a6996}
@@ -171,6 +172,7 @@ section em,.trip-label em{font-style:normal;font-weight:850;color:#c01624}
 .stop-bars span{flex:1;display:flex;align-items:end;padding-right:1px}
 .stop-bars span:before{content:'';width:100%;height:var(--height);background:#d85b30}
 .stop-bars span:first-child:before{background:#087479}
+#stop-key span:nth-child(2):before,.stop-bars span:nth-child(2):before{background:white;box-shadow:inset 0 0 0 1px #57747a}
 .stop-bars span:hover{background:#122d3914}
 .stop-bars span:hover:before{background:#122d39}
 @media(min-width:851px){

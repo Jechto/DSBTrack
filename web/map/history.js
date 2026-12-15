@@ -11,7 +11,7 @@ historyPopup.on('remove',()=>{
   historyFocus=null
   requestAnimationFrame(()=>{if(historyMode && !historyFocus)draw()})
 })
-let historyData,historyLine='ICL',historyLegs=[],historyFocus,historyView,historyBusy=false
+let historyData,historyLine='ICL',historyLegs=[],historyFocus,historyView,historyRequest=0
 const civilMinute=seconds=>{
   const [day,clock]=localClock.format(new Date(seconds*1000)).split(' ')
   return civilDay(day)*dayMinutes+Number(clock.slice(0,2))*60+Number(clock.slice(3))
@@ -23,11 +23,11 @@ function historyColor(avg){
   if(avg==null)return '#526675'
   return avg<-.5?'#00875e':avg>.5?'#d43432':'#929fa7'
 }
-function historyShape(trip,i){
-  const calls=schedule.paths[trip.path]
-  const key=schedule.shapeIds[trip.path]+'/'+calls[i][0]+'/'+calls[i+1][0]
+function historyShape(trip){
+  const calls=trip.calls.map(id=>[id]),i=trip.i
+  const key=trip.shape+'/'+calls[i][0]+'/'+calls[i+1][0]
   if(!historyShapes.has(key)){
-    const {points,distances,anchors,direct}=corridor(trip)
+    const {points,distances,anchors,direct}=corridor(trip,calls,trip.shape)
     const start=distances.indexOf(anchors[i]),end=distances.lastIndexOf(anchors[i+1])
     const line=points.slice(start,end+1)
     const fallback=line.length<2
@@ -38,28 +38,18 @@ function historyShape(trip,i){
 }
 
 function historySeries(key,from,to){
-  return {key,from,to,planned:0,scheduled:0,forecasts:0,values:[],sum:0,avg:null,
+  return {key,from,to,planned:0,scheduled:0,forecasts:0,n:0,hist:{},sum:0,avg:null,
     outside:new Set(),adjusted:0,preview:0,excluded:0,invalid:0,missing:0,lateStarts:0}
 }
 
-function addSample(series,sample,operator,adjusted,preview){
-  series.scheduled++
-  if(!sample){
-    series.outside.add(operator)
-    return
-  }
-  series.planned++
-  if(sample.reason){
-    series[sample.reason]++
-    return
-  }
-  if(adjusted)series.adjusted++
-  if(preview)series.preview++
-  if(sample.forecast)series.forecasts++
-  if(sample.before<=0 && sample.after>0)series.lateStarts++
-  series.sum+=sample.delta
-  series.values.push(sample.delta)
-  series.avg=series.sum/series.values.length
+// Nearby routes share a direction arrow. Merge their frequency tables
+// without materializing the underlying train reports.
+function mergeCounts(target,source){
+  for(const field of ['n','planned','scheduled','forecasts','sum','adjusted','preview','excluded','invalid','missing','lateStarts'])
+    target[field]+=source[field]
+  for(const operator of source.outside)target.outside.add(operator)
+  for(const [delta,n] of Object.entries(source.hist))target.hist[delta]=(target.hist[delta]||0)+n
+  target.avg=target.n?target.sum/target.n:null
 }
 
 // Use the first kilometre of track so express and stopping trains leaving
@@ -87,11 +77,9 @@ function waitRoute(station,leg){
   return route
 }
 
-function rebuildHistory(){
-  historyLegs=[]
-  waits.clear()
-  historyStations.clear()
-  $('#history-span').textContent=''
+async function rebuildHistory(){
+  const request=++historyRequest
+  if(!historyMode)return
   const today=Math.floor(now()/dayMinutes)
   const custom=rangeControl.value==='custom'
   const first=Math.max(firstDay,today-30)
@@ -103,85 +91,38 @@ function rebuildHistory(){
     historyPopup.remove()
     return draw()
   }
-  const since=custom?civilDay(fromDate.value)*dayMinutes:
-    civilMinute(Date.now()/1000-Number(rangeControl.value)*86400)
-  const until=custom?(civilDay(toDate.value)+1)*dayMinutes-1:now()
-  // The timetable determines which sections exist, even before the first
-  // recorded call or after the last update of a local snapshot.
-  const lo=Math.max(since,first*dayMinutes)
-  const hi=Math.min(until,now())
-  const feeds={'785':historyData,...historyData?.regional}
-  const windows={}
-  let feedStart=Infinity,feedEnd=-Infinity
-  for(const [id,feed] of Object.entries(feeds)){
-    if(!feed?.first || (historyLine==='S')!==(id==='801'))continue
-    if(historyLine!=='RE' && historyLine!=='S' && id!=='785')continue
-    const start=Math.max(lo,civilMinute(feed.first)),end=Math.min(hi,civilMinute(feed.last))
-    if(start>end)continue
-    windows[id]={start,end}
-    feedStart=Math.min(feedStart,start)
-    feedEnd=Math.max(feedEnd,end)
+  if(!historyData)historySummary.textContent='Loading time reports…'
+  const metric=metricControl.value,waitsOnly=metric==='wait',combined=metric==='both'
+  const params={line:historyLine,metric,range:rangeControl.value}
+  if(custom)Object.assign(params,{from:fromDate.value,to:toDate.value})
+  let data
+  try{data=await mapAPI('sections',params)}
+  catch{
+    if(request===historyRequest)historySummary.textContent='History unavailable. Waiting for the delay feed.'
+    return
   }
-  const legs=new Map()
-  // Use the map's service classes, including regional routes with numeric
-  // line codes. A train number is only required to match a delay report.
-  const trips=Array.from(trafficIndex.values()).filter(t=>filterClass(t.line)===historyLine)
-  const waitsOnly=metricControl.value==='wait',combined=metricControl.value==='both'
-  const intervals=combined?[false,true]:[waitsOnly]
-  let count=0,waitCount=0,forecastCount=0,previews=0,maxGap=0
-  for(let day=Math.floor(lo/dayMinutes)-1;day<=Math.floor(hi/dayMinutes);day++){
-    const active=trips.filter(t=>schedule.calendars[t.service][day-firstDay]==='1')
-    const reports=historyReports(active,schedule,feeds,isoDate(day))
-    const seen=new Set()
-    for(const trip of active){
-      const {path,number}=trip
-      const dataset=historyDataset(trip.line),period=windows[dataset]
-      const report=reports.get(trip)
-      const calls=schedule.paths[path]
-      for(const stationWaits of intervals)for(let i=0;i<calls.length-1;i++){
-        const [a,inTime,dep]=calls[i],[b,arr]=calls[i+1]
-        const src=schedule.locations[a],dst=schedule.locations[b]
-        const key=src[3]+'/'+dst[3]
-        const start=stationWaits && i>0?inTime:dep,end=stationWaits?dep:arr
-        if(start==null || end==null || end<start || day*dayMinutes+start<lo || day*dayMinutes+end>hi)continue
-        const id=dataset+'/'+(number||'path'+path)+'/'+(stationWaits?src[3]:key)+'/'+start+'/'+end
-        if(seen.has(id))continue
-        seen.add(id)
-        let leg=legs.get(key)
-        if(!leg){
-          const shape=historyShape(trip,i)
-          const from=schedule.stationNames[a]||stopName(src[0]),to=schedule.stationNames[b]||stopName(dst[0])
-          leg={...shape,...historySeries(key,from,to)}
-          legs.set(key,leg)
-          historyStations.add(from)
-          historyStations.add(to)
-        }
-        if(stationWaits && i===0)continue
-        const covered=period && day*dayMinutes+start>=period.start && day*dayMinutes+end<=period.end
-        const sample=covered?(stationWaits?historyWait(report,src[3],inTime,dep):
-          historyPair(report,src[3],dep,dst[3],arr)):null
-        const record=series=>addSample(series,sample,historyOperators[dataset],report?.adjusted,feeds[dataset]?.preview)
-        if(stationWaits){
-          if(!waits.has(leg.from))waits.set(leg.from,{...historySeries(leg.from,leg.from),
-            center:L.latLng(src[2],src[1]),routes:new Map(),directions:[]})
-          const station=waits.get(leg.from)
-          const route=waitRoute(station,leg)
-          record(station)
-          record(route)
-          record(route.group)
-        }else record(leg)
-        if(!sample || sample.reason)continue
-        if(feeds[dataset].preview){
-          previews++
-          maxGap=Math.max(maxGap,feeds[dataset].maxGap||0)
-        }
-        if(sample.forecast)forecastCount++
-        if(stationWaits)waitCount++
-        else count++
-      }
-    }
+  if(request!==historyRequest||!historyMode)return
+  historyData=data.history
+  if(!historyData)historySummary.textContent='History unavailable. Waiting for the delay feed.'
+  const {count,waitCount,forecastCount,previews,maxGap,feedStart,feedEnd}=data
+  historyStations.clear()
+  waits.clear()
+  historyLegs=data.legs.map(leg=>{
+    historyStations.add(leg.from)
+    historyStations.add(leg.to)
+    return {...leg,...historyShape(leg),outside:new Set(leg.outside)}
+  })
+  const sections=new Map(historyLegs.map(l=>[l.key,l]))
+  for(const stats of data.waits){
+    const leg=sections.get(stats.key)
+    if(!leg)continue
+    const [,lng,lat]=schedule.locations[leg.calls[leg.i]]
+    if(!waits.has(leg.from))waits.set(leg.from,{...historySeries(leg.from,leg.from),
+      center:L.latLng(lat,lng),routes:new Map(),directions:[]})
+    const station=waits.get(leg.from)
+    const route=waitRoute(station,leg)
+    for(const target of [station,route,route.group])mergeCounts(target,stats)
   }
-  historyLegs=[...legs.values()].filter(l=>waitsOnly||l.scheduled).sort((a,b)=>a.values.length-b.values.length)
   for(const station of waits.values()){
     for(const d of station.directions){
       if(station.directions.some(other=>other!==d && Math.cos(other.track-d.track)>Math.SQRT1_2))
@@ -202,7 +143,7 @@ function rebuildHistory(){
     ?(waitsOnly?waitCount:count).toLocaleString('en-GB')+(waitsOnly?' stops · ':' runs · ')+forecastCount.toLocaleString('en-GB')+' using forecasts · '+
       missing+'/'+series.length+(waitsOnly?' stations':' sections')+' without data'
     :'No scheduled stops in this range.'
-  $('#history-span').textContent=feedStart<=feedEnd
+  $('#history-span').textContent=feedStart!=null && feedStart<=feedEnd
     ?historyStamp(feedStart)+' – '+historyStamp(feedEnd)+' · Copenhagen'+
       (previews?' · '+previews+' via Transitous preview':'')+
       (maxGap?' · Longest sample gap '+Math.ceil(maxGap/60)+' min':'')
@@ -224,7 +165,7 @@ function showHistoryLeg(leg,at,direction=''){
 
 // Reports use whole minutes. Keep zero separate so a bin never mixes
 // time gained with time lost, even when a long delay widens the range.
-function historyHistogram(sorted){
+function historyHistogram(sorted,hist){
   const left=Math.max(0,-sorted[0]),right=Math.max(0,sorted.at(-1))
   let step=1
   const size=()=>Math.ceil(left/step)+1+Math.ceil(right/step)
@@ -234,7 +175,7 @@ function historyHistogram(sorted){
   }
   const first=-Math.ceil(left/step)
   const counts=Array(size()).fill(0)
-  for(const v of sorted)counts[Math.sign(v)*Math.ceil(Math.abs(v)/step)-first]++
+  for(const v of sorted)counts[Math.sign(v)*Math.ceil(Math.abs(v)/step)-first]+=hist[v]
   const chart=node('div','')
   chart.className='history-chart'
   chart.setAttribute('role','img')
@@ -284,7 +225,7 @@ function historyDetails(leg){
     historyDetail.append(select)
     if(waitNext)leg=station.directions.find(d=>d.id===waitNext)||station.routes.get(waitNext)
   }
-  const n=leg.values.length
+  const n=leg.n
   function stat(label,value,delta,kind){
     const row=node('div',label)
     row.className='history-stat'
@@ -307,13 +248,14 @@ function historyDetails(leg){
   if(leg.preview)historyDetail.append(node('div',leg.preview+' included via Transitous preview'))
   if(leg.adjusted)historyDetail.append(node('div',leg.adjusted+' included via NT timetable matching'))
   if(n){
-    const sorted=leg.values.slice().sort((a,b)=>a-b)
-    const median=(sorted[Math.floor((n-1)/2)]+sorted[Math.floor(n/2)])/2
-    const sd=n>1?Math.sqrt(sorted.reduce((sum,v)=>sum+(v-leg.avg)**2,0)/(n-1)):null
+    const sorted=Object.keys(leg.hist).map(Number).sort((a,b)=>a-b)
+    const at=i=>sorted.find(v=>(i-=leg.hist[v])<0)
+    const median=(at(Math.floor((n-1)/2))+at(Math.floor(n/2)))/2
+    const sd=n>1?Math.sqrt(sorted.reduce((sum,v)=>sum+leg.hist[v]*(v-leg.avg)**2,0)/(n-1)):null
     const title=node('div',stationWaits?'Wait vs schedule (min)':'Net delay per train (min)')
     title.className='history-chart-title'
     title.append(node('span',n+(n===1?' train':' trains')))
-    historyDetail.append(title,node('div',stationWaits?'Departure delay − arrival delay':'Arrival delay − departure delay'),historyHistogram(sorted))
+    historyDetail.append(title,node('div',stationWaits?'Departure delay − arrival delay':'Arrival delay − departure delay'),historyHistogram(sorted,leg.hist))
     if(stationWaits){
       stat('Arrived early or on time, left late',leg.lateStarts+' / '+n)
       historyDetail.append(node('div','Early arrivals can increase the wait even when the train leaves on time.'))
@@ -469,7 +411,7 @@ function drawHistory(){
     const w=empty?Math.max(3,weight-1):weight
     const dashArray=empty?'7 6':leg.direct?'5 5':null
     L.polyline(line,{weight:w+(selected?5:2),color:selected?'#112e40':'white',dashArray,lineCap:'butt',interactive:false,opacity:.95}).addTo(overlay)
-    const title=leg.from+' → '+leg.to+' · '+(empty?'No data':leg.both===leg.values.length?'0.0 min · Timetable only':signed(leg.avg)+' min · '+leg.values.length+' runs')
+    const title=leg.from+' → '+leg.to+' · '+(empty?'No data':leg.both===leg.n?'0.0 min · Timetable only':signed(leg.avg)+' min · '+leg.n+' runs')
     L.polyline(line,{color:historyColor(leg.avg),opacity:1,weight:w,dashArray,lineCap:dashArray?'butt':'round',bubblingMouseEvents:false})
       .bindTooltip(node('span',title),{sticky:true}).on('click',e=>showHistoryLeg(leg,e.latlng)).addTo(overlay)
   }
@@ -553,19 +495,6 @@ function drawHistory(){
   }
 }
 
-async function loadHistory(){
-  if(historyBusy)return
-  historyBusy=true
-  if(!historyData)historySummary.textContent='Loading time reports…'
-  try{
-    const response=await fetch('history.json',{cache:'no-cache',signal:AbortSignal.timeout(20000)})
-    if(!response.ok)throw Error(response.statusText)
-    historyData=await response.json()
-  }catch{
-    if(!historyData)historySummary.textContent='History unavailable. Waiting for the delay feed.'
-  }finally{historyBusy=false}
-  if(historyMode)rebuildHistory()
-}
 function switchHistory(on){
   historyMode=on
   document.body.classList.toggle('history-mode',on)
@@ -581,8 +510,9 @@ function switchHistory(on){
     if(!fromDate.value)fromDate.value=isoDate(Math.floor(now()/dayMinutes)-6)
     if(!toDate.value)toDate.value=isoDate(Math.floor(now()/dayMinutes))
     rebuildHistory()
-    loadHistory()
+
   }else{
+    refreshDelays()
     map.setView(historyView.center,historyView.zoom,{animate:false})
     draw()
   }
@@ -611,4 +541,4 @@ rangeControl.onchange=()=>{
   rebuildHistory()
 }
 fromDate.onchange=toDate.onchange=rebuildHistory
-setInterval(()=>{if(historyMode && !document.hidden)loadHistory()},60000)
+setInterval(()=>{if(historyMode && !document.hidden)rebuildHistory()},60000)

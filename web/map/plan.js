@@ -1,7 +1,6 @@
 const $=id=>document.getElementById(id)
 const form=document.querySelector('form'),fields=document.querySelector('fieldset')
 const statusText=$('status'),options=$('options'),result=$('result')
-let worker
 const node=(tag,text,cls='')=>{
   const el=document.createElement(tag)
   el.textContent=text
@@ -157,11 +156,9 @@ form.onsubmit=e=>{
   }
   fields.disabled=true
   statusText.textContent='Finding connections and checking delay history…'
-  if(!worker){
-    loadTimetable()
-    return
-  }
-  worker.postMessage({from,to,date:$('date').value,start:selectedMinute(),arriveBy})
+  api('plan',{from,to,date:$('date').value,start:selectedMinute(),arriveBy})
+    .then(data=>receive({data}))
+    .catch(()=>receive({data:{error:'Could not calculate this trip. Try again.'}}))
 }
 
 function walk(c,gap){
@@ -180,6 +177,9 @@ function bar(label,p,caption){
   return row
 }
 const minutes=n=>(n>=.05?'+':'')+(Math.abs(n)<.05?0:n).toFixed(1)
+function punctualityLabel({onTime,bySchedule}){
+  return punctualityPair(percent(onTime)+' on time (+3 min)',percent(bySchedule)+' by schedule')
+}
 function stopCell(step,item){
   if(!step)return node('span','—')
   const cell=node('span',time(step.time))
@@ -190,14 +190,22 @@ function stopCell(step,item){
     item.append(node('small',label+' · '+report+' · '+minutes(step.event.delay)+' min'))
     return cell
   }
-  cell.append(node('span',minutes(step.mean)+' min','meanDelay'),node('small',percent(step.onTime)+' on time','punctuality'))
+  const chance=node('small','','punctuality')
+  chance.append(punctualityLabel(step))
+  cell.append(node('span',minutes(step.mean)+' min','meanDelay'),chance)
   const source={start:'Starting delay',wait:'Change during stop',track:'Change en route'}[step.kind]
   item.append(node('small',label+' · Cumulative delay '+minutes(step.mean)+' min · SD '+step.spread.toFixed(1)+' min'))
   item.append(step.n?node('small',source+' '+minutes(step.delta)+' min · SD '+step.sd.toFixed(1)+' min · '+step.n+' report'+(step.n===1?' (SD assumed 0)':'s')):
     node('small',source+' unavailable. Assumed 0 min.','note'))
   return cell
 }
-function breakdown({steps,dep},open){
+function timetableOnly(train){
+  return train.line.startsWith('ØT ') && !train.depDelay && !train.arrDelay &&
+    train.steps.every(step=>!step.n && !step.event)
+}
+function breakdown(train,open){
+  const {steps,dep}=train
+  const scheduled=timetableOnly(train)
   // The model can start at an earlier report, before the passenger boards.
   const boarding=steps.findIndex(s=>s.kind!=='track' && s.time===dep)
   const stops=[]
@@ -211,8 +219,8 @@ function breakdown({steps,dep},open){
   const count=stops.length-2
   const stopLabel=count===0?'Nonstop':count+' intermediate stop'+(count===1?'':'s')
   const last=steps.at(-1)
-  details.append(node('summary',stopLabel+' · Arrival delay '+minutes(last.mean)+' min · SD '+last.spread.toFixed(1)+' min'))
-  details.append(node('p',stops[0].station+' → '+last.station+' · Each time shows the schedule alongside the average cumulative delay. On time means arriving or leaving by the scheduled time.'))
+  details.append(node('summary',stopLabel+(scheduled?' · Timetable only':' · Arrival delay '+minutes(last.mean)+' min · SD '+last.spread.toFixed(1)+' min')))
+  if(!scheduled)details.append(node('p',stops[0].station+' → '+last.station+' · Times show the schedule and average cumulative delay. “By schedule” includes early trains. “On time” allows 3 extra minutes.'))
   if(boarding>0){
     const prior=node('details','','step')
     prior.append(node('summary','Before boarding · '+steps[0].station+' at '+time(steps[0].time+steps[0].event.delay)))
@@ -228,13 +236,20 @@ function breakdown({steps,dep},open){
   rows.append(heading)
   details.append(rows)
   for(const stop of stops){
+    if(scheduled){
+      const row=node('div','','trainRow')
+      row.append(node('b',stop.station))
+      for(const event of [stop.arrival,stop.departure])row.append(node('span',event?time(event.time):'—'))
+      rows.append(row)
+      continue
+    }
     const item=node('details','','step')
     const row=node('summary','','trainRow')
     item.append(row)
     row.append(node('b',stop.station),stopCell(stop.arrival,item),stopCell(stop.departure,item))
     rows.append(item)
   }
-  details.append(node('p','Select a station for delay details. SD is standard deviation.'))
+  if(!scheduled)details.append(node('p','Select a station for delay details. SD is standard deviation.'))
   return {details,stopLabel}
 }
 function timeAxis(lo,hi){
@@ -243,28 +258,33 @@ function timeAxis(lo,hi){
   for(let i=0;i<=ticks;i++)axis.append(node('span',time(lo+Math.round((hi-lo)*i/(ticks||1)))))
   return axis
 }
-function histogram(times,scheduled){
+function histogram(times,scheduled,deadline){
   const plot=node('div','','plot')
   if(!times.length)return plot
   const peak=Math.max(...times.map(t=>t.p))
   const visible=times.filter(t=>t.p>=peak*.001)
   const lo=visible[0].time,hi=visible.at(-1).time
   const width=Math.max(1,Math.ceil((hi-lo+1)/70))
-  const groups=new Map()
-  for(const {time:t,p} of times){
-    if(t<lo || t>hi)continue
-    const end=scheduled+Math.ceil((t-scheduled)/width)*width
-    groups.set(end,(groups.get(end)||0)+p)
+  // Split at both boundaries so wide bars never mix grace minutes with late arrivals.
+  const groups=[]
+  let index=times.indexOf(visible[0])
+  for(let first=lo;first<=hi;){
+    const early=first<=scheduled,grace=!early && first<=deadline
+    const boundary=early?scheduled:grace?deadline:hi
+    const last=Math.min(hi,boundary,first+width-1)
+    let p=0
+    while(index<times.length && times[index].time<=last)p+=times[index++].p
+    groups.push({first,last,p,cls:early?'early':grace?'grace':'late'})
+    first=last+1
   }
   const bars=node('div','','histogram'),caption=node('small','Hover or focus a bar for its probability.')
-  const max=Math.max(...groups.values())
-  for(let end=groups.keys().next().value;end<hi+width;end+=width){
-    const p=groups.get(end)||0
-    const bin=node('div','',end>scheduled?'late':'early')
+  const max=Math.max(...groups.map(g=>g.p))
+  for(const {first,last,p,cls} of groups){
+    const bin=node('div','',cls)
+    bin.style.flexGrow=last-first+1
     bin.style.height=100*p/max+'%'
     if(p){
       bin.tabIndex=0
-      const first=Math.max(lo,end-width+1),last=Math.min(hi,end)
       bin.title=(first<last?time(first)+' – ':'')+time(last)+' · '+percent(p)
       bin.setAttribute('aria-label',bin.title)
       bin.onmouseenter=bin.onfocus=()=>caption.textContent=bin.title
@@ -350,18 +370,8 @@ function connectionsView(stage,station){
     }
   }
   updateChances()
-  if(!transfer.length)return {view,rows}
-  const peak=Math.max(...transfer.map(t=>t.p))
-  const visible=transfer.filter(t=>t.p>=peak*.001)
-  const lo=visible[0].time,hi=visible.at(-1).time
-  const width=Math.max(1,Math.ceil((hi-lo+1)/56))
-  const groups=Array.from({length:Math.ceil((hi-lo+1)/width)},()=>({p:0,parts:[]}))
-  for(const bin of transfer){
-    if(bin.time<lo || bin.time>hi)continue
-    const group=groups[Math.floor((bin.time-lo)/width)]
-    group.p+=bin.p
-    bin.parts.forEach((p,i)=>group.parts[i]=(group.parts[i]||0)+p)
-  }
+  if(!transfer)return {view,rows}
+  const {lo,hi,width,groups}=transfer
   const max=Math.max(...groups.map(g=>g.p))
   const chart=node('div','','stacks')
   chart.setAttribute('aria-label','Arrival distribution at '+station+' by onward train')
@@ -422,7 +432,7 @@ function connectionsView(stage,station){
   view.append(node('b','Arrival time by onward train'),chart,timeAxis(lo,hi),readout)
   return {view,rows}
 }
-function show({graph,times,deadline,probability,reference},button){
+function show({graph,times,scheduled,deadline,probability,bySchedule,reference},button){
   for(const b of options.children)b.setAttribute('aria-pressed',String(button===b))
   const path=node('section'),chart=node('section')
   path.append(node('h2','Journey'),node('p','Scheduled times · +min shows reported delays'))
@@ -456,7 +466,15 @@ function show({graph,times,deadline,probability,reference},button){
     }
   }
   chart.append(node('h2','Arrival at '+$('to').value))
-  chart.append(bar('By '+time(deadline),probability,arriveBy?'By requested time':'On time'))
+  if(graph.length===1 && timetableOnly(graph[0].edges[0])){
+    chart.append(node('b','Scheduled arrival '+time(reference.time)),
+      node('p','No live delay or historical estimate is available for this train. Punctuality is unknown.'))
+    result.replaceChildren(path,chart)
+    return
+  }
+  chart.append(arriveBy?bar('By '+time(deadline),probability,'By requested time'):punctualityPair(
+    bar('By '+time(deadline),probability,'On time (+3 min)'),
+    bar('By '+time(scheduled),bySchedule,'By schedule'),'div'))
   const stats=node('div','','stats')
   const comparison=node('div',reference.source)
   comparison.append(node('b',time(reference.time)),node('small',reference.delay?'Reported +'+reference.delay+' min':'Timetable'))
@@ -470,7 +488,7 @@ function show({graph,times,deadline,probability,reference},button){
   }
   chart.append(stats)
   if(reference.walk)chart.append(node('small','All three times include a '+reference.walk+' min walk from '+graph.at(-1).to+'.'))
-  if(times.length>1)chart.append(node('p',arriveBy?'Arrival distribution · orange shows arrivals after '+time(deadline):'Arrival distribution · orange shows late arrivals'),histogram(times,deadline))
+  if(times.length>1)chart.append(node('p',arriveBy?'Arrival distribution · orange shows arrivals after '+time(deadline):'Arrival distribution · teal by schedule, white +1–3 min, orange +4 min or more'),histogram(times,arriveBy?deadline:scheduled,deadline))
   const bins=node('details','','bins')
   bins.append(node('summary','Arrival probabilities by minute'))
   for(const {time:t,p} of times)bins.append(bar(time(t),p,''))
@@ -480,31 +498,26 @@ function show({graph,times,deadline,probability,reference},button){
   result.replaceChildren(path,chart)
 }
 function showStations({names,first,last}){
-  const pending=!!stations
   stations=names
   $('date').min=first
   $('date').max=last
   fields.disabled=false
-  if(pending){
-    // Revalidate the pending search without resetting the chosen date or time.
-    statusText.textContent=''
-    form.requestSubmit()
-    return
-  }
   setNow()
   if(!statusText.textContent)statusText.textContent='Timetable available '+first+' – '+last
 }
-function loadTimetable(){
-  worker=new Worker('plan-worker.js?v=7')
-  worker.onerror=()=>{fields.disabled=true;statusText.textContent='Planner unavailable. Reload to try again.'}
-  worker.onmessage=({data})=>{
-    if(data.error){statusText.textContent=data.error;return}
+async function api(endpoint,params={}){
+  const response=await fetch('/api/'+endpoint+'?'+new URLSearchParams(params),{signal:AbortSignal.timeout(30000)})
+  if(!response.ok)throw Error(response.status)
+  return response.json()
+}
+async function loadTimetable(){
+  try{
+    const data=await api('stations')
     try{
       localStorage.setItem(stationKey,JSON.stringify({...data,day:copenhagenNow()[0]}))
     }catch{} // Storage may be disabled or full.
-    worker.onmessage=receive
     showStations(data)
-  }
+  }catch{statusText.textContent='Planner unavailable. Reload to try again.'}
 }
 function receive({data}){
   fields.disabled=false
@@ -516,17 +529,23 @@ function receive({data}){
   const live=data.plans.some(p=>p.graph.some(g=>g.edges.some(e=>e.depDelay>0 || e.arrDelay>0 || e.steps.some(s=>s.event))))
   statusText.textContent=(live?'Latest reports · ':'')+(data.history?'Estimates from delay history · Select a departure':'Delay history unavailable. Unreported changes assumed to be 0 min.')
   for(const plan of data.plans){
+    let total=0
+    plan.times=plan.times.map(([time,p])=>({time,p,total:total+=p}))
     const first=plan.graph[0],last=plan.graph.at(-1),n=plan.graph.length-1
     const button=node('button',time(first.edges[0].dep-(first.access?.minutes||0))+' → '+time(last.edges[0].arr+(last.change?.minutes||0)))
     button.append(node('small',first.edges[0].line+' · '+(n?n+' change'+(n>1?'s':''):'Direct')))
     const delayed=plan.graph.find(g=>delayLabel(g.edges[0]))?.edges[0]
     if(delayed)button.append(node('small',(delayed===first.edges[0]?'':delayed.line+' · ')+delayLabel(delayed),'reported'))
-    plan.deadline=arriveBy?selectedMinute():plan.scheduled
+    plan.deadline=arriveBy?selectedMinute():plan.onTimeBy
     plan.probability=arriveBy?(plan.times.findLast(t=>t.time<=plan.deadline)?.total??0):plan.onTime
-    button.append(node('small',(delayed?'Model · ':'')+percent(plan.probability)+(arriveBy?' by '+time(plan.deadline):' on time')))
+    const chance=node('small','')
+    if(!n && timetableOnly(first.edges[0]))chance.append('Timetable only')
+    else chance.append(arriveBy?percent(plan.probability)+' by '+time(plan.deadline):punctualityLabel(plan))
+    button.append(chance)
     button.onclick=()=>show(plan,button)
     options.append(button)
   }
+  resetPunctuality()
   options.firstChild.click()
 }
 function cachedStations(){
