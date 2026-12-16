@@ -165,27 +165,55 @@ function showHistoryLeg(leg,at,direction=''){
 
 // Reports use whole minutes. Keep zero separate so a bin never mixes
 // time gained with time lost, even when a long delay widens the range.
-function historyHistogram(sorted,hist){
-  const left=Math.max(0,-sorted[0]),right=Math.max(0,sorted.at(-1))
-  let step=1
-  const size=()=>Math.ceil(left/step)+1+Math.ceil(right/step)
-  if(size()>9){
-    step=Math.ceil((left+right)/5)
-    while(size()>6)step++
+function historyBins(sorted,hist){
+  const min=sorted[0],max=sorted.at(-1)
+  let left=Math.max(0,-min),right=Math.max(0,max)
+  // Only compress wide plots. Choose limits by train count, not distinct minutes.
+  if(left+right>17){
+    const n=sorted.reduce((sum,v)=>sum+hist[v],0)
+    const budget=n<20?0:Math.max(1,Math.floor(n*.01))
+    const limit=values=>{
+      let total=0
+      return values.find(v=>(total+=hist[v])>budget)
+    }
+    left=Math.min(left,Math.max(3,-limit(sorted)))
+    right=Math.min(right,Math.max(3,limit([...sorted].reverse())))
   }
-  const first=-Math.ceil(left/step)
+  const low=min < -left,high=max>right
+  let step=1
+  const size=()=>Math.ceil(left/step)+1+Math.ceil(right/step)+low+high
+  // Keep zero separate and allow extra columns for short single-minute labels.
+  if(size()>18){
+    step=Math.ceil((left+right)/11)
+    while(size()>12)step++
+  }
+  const first=-Math.ceil(left/step)-low
   const counts=Array(size()).fill(0)
-  for(const v of sorted)counts[Math.sign(v)*Math.ceil(Math.abs(v)/step)-first]+=hist[v]
+  for(const v of sorted){
+    const i=v < -left?0:v>right?counts.length-1:Math.sign(v)*Math.ceil(Math.abs(v)/step)-first
+    counts[i]+=hist[v]
+  }
+  return {counts,first,step,left,right,low,high}
+}
+
+function historyHistogram(sorted,hist){
+  const {counts,first,step,left,right,low,high}=historyBins(sorted,hist)
   const chart=node('div','')
   chart.className='history-chart'
+  const ranges=step>1||low||high
+  if(counts.length>(ranges?6:10)){
+    chart.classList.add('dense')
+    if(step>1)chart.classList.add('ranges')
+  }
   chart.setAttribute('role','img')
   const peak=Math.max(...counts),labels=[]
   const sign=v=>v>0?'+'+v:v<0?'−'+Math.abs(v):'0'
   counts.forEach((count,i)=>{
     const bin=first+i
     const near=bin===0?0:(Math.abs(bin)-1)*step+1
-    const far=Math.abs(bin)*step
-    const label=near===far?sign(bin):bin<0?sign(-far)+'…'+sign(-near):sign(near)+'–'+far
+    const far=Math.min(Math.abs(bin)*step,bin<0?left:right)
+    const label=low&&i===0?'≤'+sign(-left-1):high&&i===counts.length-1?'≥'+sign(right+1):
+      near===far?sign(Math.sign(bin)*near):bin<0?sign(-far)+'…'+sign(-near):sign(near)+'–'+far
     const column=node('div','')
     column.title=label+' min · '+count+(count===1?' train':' trains')
     labels.push(column.title)
@@ -196,6 +224,14 @@ function historyHistogram(sorted,hist){
     chart.append(column)
   })
   chart.setAttribute('aria-label',labels.join(', '))
+  if(low||high){
+    const wrap=node('div','')
+    const extremes=[]
+    if(low)extremes.push('Minimum '+sign(sorted[0])+' min')
+    if(high)extremes.push('Maximum '+sign(sorted.at(-1))+' min')
+    wrap.append(chart,node('div',extremes.join(' · ')+' · Included in statistics'))
+    return wrap
+  }
   return chart
 }
 

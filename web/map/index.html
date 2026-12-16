@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="map.css?v=13">
 <link rel="stylesheet" href="board.css?v=18">
 <link rel="stylesheet" href="punctuality.css">
-<link rel="stylesheet" href="history.css?v=10">
+<link rel="stylesheet" href="history.css?v=11">
 <div id="map" aria-label="Danish railway map"></div>
 <header>
   <a href="/" aria-label="DSBTrack home"><svg width="30" height="30" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#ed593c"/><path d="M10 6v20m12-20v6c0 6-12 5-12 12M22 26v-5" stroke="white" fill="none" stroke-width="3" stroke-linecap="round"/></svg>DSBTrack</a>
@@ -39,7 +39,7 @@
   </div>
   <select id="history-range" aria-label="Date range">
     <option value="1">Last 24 hours</option><option value="7">Last 7 days</option>
-    <option value="30">Last 30 days</option><option value="custom">Custom dates</option>
+    <option value="30" selected>Last 30 days</option><option value="custom">Custom dates</option>
   </select>
   <button id="history-close" aria-label="Back to train map" title="Back to train map">×</button>
   <div id="history-dates" hidden>
@@ -133,6 +133,6 @@
 <script src="weighting-note.js?v=2"></script>
 <script src="punctuality.js"></script>
 <script src="stop-charts.js?v=13"></script>
-<script src="history.js?v=23"></script>
+<script src="history.js?v=25"></script>
 <script src="activity.js?v=5"></script>
 </html>

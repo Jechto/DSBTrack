@@ -81,13 +81,26 @@ assert(!match({'75:2137':pattern},[{...nt,number:'2137'}]))
 assert(!match({'76:2137':pattern}))
 console.log('History matching checks passed')
 
+const historyCode=read('history.js')
+const historyBins=vm.runInNewContext(historyCode.slice(historyCode.indexOf('function historyBins('),historyCode.indexOf('function historyHistogram('))+';historyBins')
+const bins=hist=>historyBins(Object.keys(hist).map(Number).sort((a,b)=>a-b),hist)
+const tail=bins({'-1':28,0:55,1:149,8:5,45:1,70:1})
+assert.equal(tail.step,1)
+assert.equal(tail.right,8)
+assert.equal(tail.counts.at(-1),2)
+assert.equal(tail.counts[-tail.first],55)
+assert.equal(tail.counts.reduce((a,b)=>a+b),239)
+const bothTails=bins({'-70':1,'-30':20,0:60,25:20,90:1})
+assert.ok(bothTails.low && bothTails.high && bothTails.counts.length<=12)
+assert.equal(bothTails.counts.reduce((a,b)=>a+b),102)
+assert.equal(bins({0:90,12:1}).high,false)
+assert.equal(bins({0:5,70:1}).high,false)
 const [file,from,to]=process.argv.slice(2)
 if(!file)process.exit(0)
 const schedule=JSON.parse(gunzipSync(fs.readFileSync(path.join(map,'departures.json.gz'))))
 const history=JSON.parse(fs.readFileSync(file,'utf8'))
 const feeds={'785':history,...history.regional}
 const traffic=read('traffic.js')
-const historyCode=read('history.js')
 const {trafficIndex,filterClass,civilDay,civilMinute,isoDate}=vm.runInNewContext(
   departures.slice(0,departures.indexOf('const clockDate'))+
   departures.slice(departures.indexOf('function serviceClass'),departures.indexOf('function matchesService'))+

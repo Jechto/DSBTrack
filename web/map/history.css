@@ -42,6 +42,10 @@
 .history-chart strong{display:block;height:17px;color:#122d39}
 .history-chart i{display:block;width:85%;max-width:42px;border-radius:3px 3px 0 0;margin:0 auto;height:var(--height)}
 .history-chart span{display:block;border-top:1px solid #bdcdd2;padding-top:3px;overflow-wrap:anywhere}
+.history-chart.dense{padding:0 6px 26px}
+.history-chart.dense.ranges{padding:0 6px 46px 16px}
+.history-chart.dense>div{position:relative;border-bottom:1px solid #bdcdd2;font-size:10px}
+.history-chart.dense span{position:absolute;right:50%;top:100%;border:0;padding:0;white-space:nowrap;transform-origin:right center;transform:translateY(-2px) rotate(-60deg)}
 #history-detail .history-reverse{font-size:13px;font-weight:650;color:#087479;padding:6px 0 0}
 .history-mode:has(.history-popup) #history-key{visibility:hidden}
 @media(max-width:439px){
