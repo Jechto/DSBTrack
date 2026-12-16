@@ -11,6 +11,6 @@ function civilMinute(seconds){
   return civilDay(date)*1440+Number(time.slice(0,2))*60+Number(time.slice(3))
 }
 const stopName=name=>name.replace(/\\s*\\((?:togbus|Metro|(?:Odense )?Letbane)\\)$/i,'').replace(/ St\\.$/,'')
-return {civilDay,civilMinute,network,sectionStats,eventFeed,historyDataset,liveNumber,trainEvents,
+return {civilDay,civilMinute,network,sectionStats,eventFeed,historyDataset,filterClass,liveNumber,trainEvents,
   stopDistributions,timetable,routes,connections,distribution,arrivalReference,trainLinks,overview,chartPayload}
 `)()

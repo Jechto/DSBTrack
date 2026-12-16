@@ -31,8 +31,18 @@ function refresh(){
     history=data
   })
   snapshot('delays',data=>{
-    const next=m.eventFeed(data,nt,s)
+    const platformKeys=new Map()
+    const next=m.eventFeed(data,nt,s,platformKeys)
     if(!next)return
+    next.platforms=new Map()
+    for(const [source,platform] of Object.entries(data.platforms||{})){
+      const key=source.startsWith('787:')?platformKeys.get(source):source
+      if(!key)continue
+      const station=map.stationByStop.get(key.split('/',2)[1])
+      if(!station)continue
+      if(!next.platforms.has(station))next.platforms.set(station,{})
+      next.platforms.get(station)[key]=platform
+    }
     feed=next
     expires=(data.updated+90)*1000
     revision=String(data.updated)
@@ -79,20 +89,28 @@ function query(endpoint,q){
     case 'stations':return {names,first:s.first,last:s.last}
     case 'geometry':return {version,...geometry(s)}
     case 'live':return live(q.since)
+    case 'platforms':return feed?.platforms.get(q.station)||{}
     case 'sections':{
-      valid(['ICL','RE','IC','S'].includes(q.line)&&['both','travel','wait'].includes(q.metric))
+      valid(['both','travel','wait'].includes(q.metric))
+      let selected,category=q.line
+      if(q.train!==undefined){
+        selected=net.trips.find(t=>t.line===q.line && t.number && String(t.number)===q.train)
+        valid(selected)
+        category=m.filterClass(selected.line)
+      }
+      valid(['ICL','RE','IC','S'].includes(category)||(selected && category==='Intl'))
       let lo,hi
       if(q.range==='custom'){
         lo=m.civilDay(q.from)*1440
         hi=(m.civilDay(q.to)+1)*1440-1
         valid(lo<hi && lo>=(today-30)*1440 && hi<(today+1)*1440)
       }else{
-        valid(['1','7','30'].includes(q.range))
+        valid(/^(?:[1-9]|[12]\d|30)$/.test(q.range))
         lo=m.civilMinute(Date.now()/1000-Number(q.range)*86400)
         hi=minute
       }
-      return {history:!!history,...m.overview(s,net.trips,history,q.line,q.metric,
-        Math.max(lo,first*1440),Math.min(hi,minute))}
+      return {history:!!history,...m.overview(s,net.trips,history,category,q.metric,
+        Math.max(lo,first*1440),Math.min(hi,minute),selected)}
     }
     case 'plan':{
       const {from,to,date}=q,start=Number(q.start),arriveBy=q.arriveBy==='true'

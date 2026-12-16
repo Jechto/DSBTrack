@@ -16,11 +16,13 @@ let state='Loading departures…'
 let classifiedDay
 let reports={},liveRevision,refreshing=false
 const reportedNumbers=new Map()
+function reportKey(number,id,at,kind){
+  const stop=schedule.locations[id][3]
+  return number+'/'+stop+'/'+isoDate(Math.floor(at/dayMinutes))+'T'+hhmm(at%dayMinutes)+'/'+kind
+}
 function delay(number,id,at,kind){
   if(!number || at==null)return 0
-  const stop=schedule.locations[id][3]
-  const key=number+'/'+stop+'/'+isoDate(Math.floor(at/dayMinutes))+'T'+hhmm(at%dayMinutes)+'/'+kind
-  const minutes=reports[key]
+  const minutes=reports[reportKey(number,id,at,kind)]
   return Number.isInteger(minutes) && minutes>0?minutes:0
 }
 function setTime(el,text,minutes){
@@ -33,6 +35,7 @@ function setTime(el,text,minutes){
 }
 async function refreshDelays(){
   if(refreshing||historyMode||document.hidden||!schedule)return
+  refreshPlatforms()
   refreshing=true
   let next={}
   try{
@@ -254,7 +257,13 @@ function appendRows(){
     const dest=node('div',stopName(destination))
     const time=node('time','')
     setTime(time,hhmm(at%dayMinutes),departure.late)
-    row.append(time,train,dest)
+    const info=node('div','')
+    info.className='departure-info'
+    info.append(dest)
+    const key=reportKey(liveNumber(line,number,departure.path),schedule.paths[departure.path][departure.index][0],at,'d')
+    info.dataset.call=key
+    showPlatform(info,departurePlatforms[key])
+    row.append(time,train,info)
     row.onclick=()=>openJourney(departure,train,dest.textContent,row)
     fragment.append(row)
   }
@@ -276,7 +285,29 @@ clockTime.onchange=()=>{
   else clockTime.value=hhmm(chosen%dayMinutes)
 }
 slider.oninput=()=>update(slider.valueAsNumber,false,false)
-document.addEventListener('stationchange',renderBoard)
+let departurePlatforms={},platformRequest=0
+function showPlatform(info,value){
+  const badge=info.querySelector('.platform')
+  if(!value){badge?.remove();return}
+  const label=badge||node('small','')
+  label.className='platform'
+  label.textContent='Platform '+value
+  if(!badge)info.append(label)
+}
+async function refreshPlatforms(){
+  if(!current||journey)return
+  const station=current.name,request=++platformRequest
+  let next={}
+  try{next=await mapAPI('platforms',{station})}catch{}
+  if(request!==platformRequest||current?.name!==station)return
+  departurePlatforms=next
+  for(const info of board.querySelectorAll('.departure-info'))showPlatform(info,next[info.dataset.call])
+}
+document.addEventListener('stationchange',()=>{
+  departurePlatforms={}
+  renderBoard()
+  refreshPlatforms()
+})
 update(now(),true)
 setInterval(()=>{
   const minute=now()
@@ -428,7 +459,8 @@ async function loadBoard(){
     renderBoard()
   }
 }
-loadBoard().then(refreshDelays)
+const timetableReady=loadBoard()
+timetableReady.then(refreshDelays)
 setInterval(refreshDelays,20000)
 
 const stopName=name=>name.replace(/\s*\((?:togbus|Metro|(?:Odense )?Letbane)\)$/i,'').replace(/ St\.$/,'')
@@ -533,6 +565,13 @@ async function openJourney({at,path,index,line,number},badge,destination,row){
   resetStopCharts()
   $('#back').textContent=row?'‹ '+current.name+' departures':'‹ Back to map'
   $('#trip-title').replaceChildren(badge.cloneNode(true),node('span',destination))
+  if(number && ['ICL','IC','RE','S'].includes(serviceClass(line))){
+    const link=node('a','Delay map ↗')
+    link.href='./?'+new URLSearchParams({line,train:number})
+    link.target='_blank'
+    link.rel='noopener'
+    $('#trip-title').append(link)
+  }
   const list=$('#calls')
   list.replaceChildren()
   for(const trip of [journey,...linked]){
@@ -595,6 +634,7 @@ function leaveJourney(restore){
   $('#station-board').hidden=false
   classifyStations(Math.floor(chosen/dayMinutes))
   if(restore){
+    refreshPlatforms()
     map.setView(saved.center,saved.zoom,{animate:false})
     draw()
     if(!saved.row && !current){

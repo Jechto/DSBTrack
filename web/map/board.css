@@ -25,9 +25,13 @@ section{width:clamp(430px,44vw,510px);max-width:calc(100vw - 40px);background:#f
 #departures>div:not(.departure){padding:8px 0;color:#087479;font-weight:600}
 .departure{display:grid;grid-template-columns:44px 106px minmax(0,1fr) 12px;align-items:center;border-top:1px solid #e2eaeb;gap:8px;min-height:39px;padding:5px 5px 5px 0;color:#122d39;width:100%;text-align:left;border-radius:0}
 .departure>div{overflow-wrap:anywhere}
+.departure-info{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:3px 6px}
+.departure-info .platform{font-size:12px;font-weight:650;color:#076e70;background:#e4f4f2;padding:3px 6px;border-radius:5px}
 .departure:after{content:'›';font-size:18px;color:#527477}
 #back{color:#087479;font-size:13px;font-weight:650;padding:4px 6px;margin-left:-6px}
-#trip-title{display:flex;align-items:center;gap:10px;font-size:19px;margin:9px 0 15px;line-height:1.15}
+#trip-title{display:flex;align-items:center;flex-wrap:wrap;gap:10px;font-size:19px;margin:9px 0 15px;line-height:1.15}
+#trip-title a{margin-left:auto;white-space:nowrap;font-size:13px;color:#087479;background:#edf6f5;padding:8px 10px;border-radius:8px;text-decoration:none}
+#trip-title a:hover{background:#d6eeec;text-decoration:underline}
 #trip-title .service{font-size:13px;padding:5px 9px;border-radius:5px;white-space:nowrap}
 #trip-progress{display:flex;align-items:center;gap:7px;color:#526a73;font-size:12px;margin:-4px 0 6px}
 #trip-progress:before{content:'';width:22px;height:5px;border-radius:5px;background:#df421c}

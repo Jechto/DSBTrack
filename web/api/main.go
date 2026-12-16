@@ -35,7 +35,7 @@ const capacity = 24 << 20
 
 var lifetime = map[string]int{
 	"stations": 3600, "geometry": 86400, "trains": 3600, "board": 3600, "train": 3600,
-	"live": 3, "sections": 45, "plan": 10, "charts": 10,
+	"live": 3, "platforms": 10, "sections": 45, "plan": 10, "charts": 10,
 }
 
 func (g *gateway) lookup(key string) []byte {

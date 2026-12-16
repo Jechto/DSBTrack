@@ -31,6 +31,22 @@ func TestDelayIndex(t *testing.T) {
 	}
 	now := time.Date(2026, 12, 12, 15, 12, 0, 0, time.UTC)
 	merge(xmlBody)
+	const depKey = "2348/8600223/2026-12-12T16:21/d"
+	platformOnly := strings.NewReplacer("15:10:23", "15:10:24", "<ExpectedDepartureTime>2026-12-12T16:23:00+01:00</ExpectedDepartureTime>", "<DeparturePlatformName>5</DeparturePlatformName>").Replace(xmlBody)
+	merge(platformOnly)
+	merge(strings.NewReplacer("15:10:24", "15:10:25", ">5<", ">7a<").Replace(platformOnly))
+	merge(platformOnly)
+	merge(strings.ReplaceAll(xmlBody, "15:10:23", "15:10:26"))
+	if live := index.snapshot(now); live.Platforms[depKey] != "7a" || live.Delays[depKey] != 2 {
+		t.Fatal("platform and delay updates should merge independently")
+	}
+	merge(strings.NewReplacer("15:10:24", "15:10:27", "</EstimatedCall>", "<Cancellation>true</Cancellation></EstimatedCall>").Replace(platformOnly))
+	merge(platformOnly)
+	if len(index.snapshot(now).Platforms) != 0 {
+		t.Fatal("cancelled platform restored by older report")
+	}
+	index = make(delayIndex)
+	merge(xmlBody)
 	actuals := make(delayIndex)
 	recorded := strings.ReplaceAll(xmlBody, "ExpectedDepartureTime>2026-12-12T16:23", "ActualDepartureTime>2026-12-12T16:21")
 	recorded = strings.ReplaceAll(recorded, "</ExpectedDepartureTime>", "</ActualDepartureTime>")

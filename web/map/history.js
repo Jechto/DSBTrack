@@ -12,6 +12,7 @@ historyPopup.on('remove',()=>{
   requestAnimationFrame(()=>{if(historyMode && !historyFocus)draw()})
 })
 let historyData,historyLine='ICL',historyLegs=[],historyFocus,historyView,historyRequest=0
+let historyTrain
 const civilMinute=seconds=>{
   const [day,clock]=localClock.format(new Date(seconds*1000)).split(' ')
   return civilDay(day)*dayMinutes+Number(clock.slice(0,2))*60+Number(clock.slice(3))
@@ -94,11 +95,13 @@ async function rebuildHistory(){
   if(!historyData)historySummary.textContent='Loading time reports…'
   const metric=metricControl.value,waitsOnly=metric==='wait',combined=metric==='both'
   const params={line:historyLine,metric,range:rangeControl.value}
+  if(historyTrain)Object.assign(params,{line:historyTrain.line,train:historyTrain.number})
   if(custom)Object.assign(params,{from:fromDate.value,to:toDate.value})
   let data
   try{data=await mapAPI('sections',params)}
   catch{
-    if(request===historyRequest)historySummary.textContent='History unavailable. Waiting for the delay feed.'
+    if(request===historyRequest)historySummary.textContent=historyTrain?
+      'Could not load this train. Try reopening it from the timetable.':'History unavailable. Waiting for the delay feed.'
     return
   }
   if(request!==historyRequest||!historyMode)return
@@ -113,6 +116,14 @@ async function rebuildHistory(){
     return {...leg,...historyShape(leg),outside:new Set(leg.outside)}
   })
   const sections=new Map(historyLegs.map(l=>[l.key,l]))
+  if(historyTrain && !historyTrain.fitted && historyLegs.length){
+    historyTrain.fitted=true
+    const bounds=L.latLngBounds([])
+    for(const leg of historyLegs)bounds.extend(leg.bounds)
+    map.fitBounds(bounds,{animate:false,maxZoom:12,
+      paddingTopLeft:[32,$('#history-controls').getBoundingClientRect().bottom+24],
+      paddingBottomRight:[64,Math.min(map.getSize().y*.35,$('#history-key').offsetHeight+60)]})
+  }
   for(const stats of data.waits){
     const leg=sections.get(stats.key)
     if(!leg)continue
@@ -137,7 +148,8 @@ async function rebuildHistory(){
   }
   const series=waitsOnly?[...waits.values()]:historyLegs
   const missing=series.filter(l=>l.avg==null).length
-  if(historyData)historySummary.textContent=combined
+  if(historyData)historySummary.textContent=historyTrain && !series.length?'No scheduled stops in this range.':
+    historyTrain && !(count+waitCount)?'No matching delay reports in this range.':combined
     ?count.toLocaleString('en-GB')+' sections travelled · '+waitCount.toLocaleString('en-GB')+' station stops · '+forecastCount.toLocaleString('en-GB')+' using forecasts'
     :series.length
     ?(waitsOnly?waitCount:count).toLocaleString('en-GB')+(waitsOnly?' stops · ':' runs · ')+forecastCount.toLocaleString('en-GB')+' using forecasts · '+
@@ -239,7 +251,7 @@ function historyDetails(leg){
   const stationWaits=!!leg.routes
   const historyDetail=node('div','')
   historyDetail.id='history-detail'
-  const service=$('#history-lines [aria-pressed=true]').textContent
+  const service=historyTrain?.label??$('#history-lines [aria-pressed=true]').textContent
   historyDetail.append(node('small',service+(stationWaits?' · STATION WAIT':' · DELAY HISTORY')),
     node('b',stationWaits?leg.from:leg.from+' → '+leg.to))
   if(stationWaits){
@@ -548,6 +560,10 @@ function switchHistory(on){
     rebuildHistory()
 
   }else{
+    if(historyTrain){
+      location.replace('./')
+      return
+    }
     refreshDelays()
     map.setView(historyView.center,historyView.zoom,{animate:false})
     draw()
@@ -577,4 +593,23 @@ rangeControl.onchange=()=>{
   rebuildHistory()
 }
 fromDate.onchange=toDate.onchange=rebuildHistory
+async function openTrainHistory(){
+  const params=new URLSearchParams(location.search)
+  const line=params.get('line'),number=params.get('train')
+  if(!line || !number || !['ICL','RE','IC','S'].includes(serviceClass(line)))return
+  await timetableReady
+  if($('#history-toggle').disabled)return
+  const label=serviceBadge(line,number).title
+  historyTrain={line,number,label}
+  document.title=label+' · Delay map · DSBTrack'
+  $('#history-lines').hidden=true
+  $('#history-train').textContent=label
+  $('#history-train').hidden=false
+  for(let n=2;n<30;n++){
+    if(n!==7)rangeControl.add(new Option('Last '+n+' days',String(n)),n-1)
+  }
+  map.setMinZoom(4)
+  switchHistory(true)
+}
+openTrainHistory()
 setInterval(()=>{if(historyMode && !document.hidden)rebuildHistory()},60000)

@@ -19,7 +19,8 @@ function install(data){
 }
 try{
   const history=read('history'),delays=read('delays')
-  const first=install(delays)
+  const platformKey='67/8600512/2026-12-14T19:05/d'
+  const first=install(JSON.stringify({...JSON.parse(delays),platforms:{[platformKey]:'5'}}))
   fs.writeFileSync(path.join(tmp,'history.json'),history)
   const {refresh,query}=require('../web/api/worker.cjs')
   refresh()
@@ -30,6 +31,9 @@ try{
   const live=get('live'),trains=get('trains'),geometry=get('geometry')
   const board=get('board',{station:'Middelfart'})
   assert.equal(live.revision,String(first))
+  assert.deepEqual(get('platforms',{station:'Odense'}),{[platformKey]:'5'})
+  assert.deepEqual(get('platforms',{station:'Middelfart'}),{})
+  assert.ok(!live.platforms)
   assert.ok(board.length && board.every(([id])=>trains.runs.some(r=>r[0]===id)))
   assert.throws(()=>get('board',{v:'outdated'}))
   assert.throws(()=>get('train',{path:-1}))
@@ -53,6 +57,14 @@ try{
     assert.ok(overview.legs.length)
     compare(line+' day overview',gzip(history),bytes(overview))
   }
+  const filter={line:'ICL',train:'67',range:'14',metric:'both'}
+  const single=get('sections',filter)
+  assert.ok(single.legs.length && single.legs.every(l=>l.line==='ICL' && l.scheduled<=15))
+  assert.ok(single.waits.every(w=>w.scheduled<=15))
+  const all=get('sections',{line:'ICL',range:'14',metric:'both'})
+  assert.ok(all.legs.length>single.legs.length)
+  assert.throws(()=>get('sections',{...filter,train:'invalid'}))
+  assert.throws(()=>get('sections',{...filter,range:'31'}))
   for(const to of ['Nordhavn','Esbjerg']){
     const plan=get('plan',{date,from:'Odense',to,start:'1110'})
     assert.ok(plan.history && plan.plans.length)

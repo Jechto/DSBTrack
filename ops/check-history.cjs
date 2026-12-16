@@ -48,6 +48,9 @@ assert.equal(liveNumber('802','101',0),'800:101')
 const localNT={...fake,first:'2026-12-12',calendars:['1','0']}
 const liveNT={delays:{},nt:{'2026-12-12':{'75:2137':[[1,10,1,0],[2,19,0,3],[3,32,0,-1]]}}}
 const activeNT={...nt,service:0}
+const platformKeys=new Map(),source='787:2026-12-12:75:2137/1/2026-12-12T00:10/d'
+liveDelays({...liveNT,platforms:{[source]:'2'}},[activeNT],localNT,null,platformKeys)
+assert.equal(platformKeys.get(source),'787:0/1/2026-12-12T00:10/d')
 const mapped=liveDelays(liveNT,[activeNT,{...nt,service:1}],localNT)
 assert.equal(mapped['787:0/2/2026-12-12T00:20/a'],2)
 assert.equal(mapped['787:0/3/2026-12-12T00:30/a'],1)

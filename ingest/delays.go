@@ -18,6 +18,7 @@ type siriCall struct {
 	Stop        string    `xml:"StopPointRef"`
 	Arrival     time.Time `xml:"AimedArrivalTime"`
 	Departure   time.Time `xml:"AimedDepartureTime"`
+	Platform    *string   `xml:"DeparturePlatformName"`
 	ExpectedIn  time.Time `xml:"ExpectedArrivalTime"`
 	ExpectedOut time.Time `xml:"ExpectedDepartureTime"`
 	ActualIn    time.Time `xml:"ActualArrivalTime"`
@@ -53,6 +54,7 @@ type delayReport struct {
 	minutes  int64
 	actual   bool
 	nt       *ntCall
+	platform string
 }
 
 // NT renumbers trains. The browser needs the whole call pattern, including
@@ -63,10 +65,11 @@ type ntCall struct {
 }
 
 type liveSnapshot struct {
-	Updated int64                          `json:"updated"`
-	Delays  map[string]int64               `json:"delays"`
-	Actual  map[string]int64               `json:"actual"`
-	NT      map[string]map[string][][4]int `json:"nt,omitempty"`
+	Updated   int64                          `json:"updated"`
+	Delays    map[string]int64               `json:"delays"`
+	Actual    map[string]int64               `json:"actual"`
+	NT        map[string]map[string][][4]int `json:"nt,omitempty"`
+	Platforms map[string]string              `json:"platforms,omitempty"`
 }
 
 type delayIndex map[string]delayReport
@@ -104,10 +107,24 @@ func (index delayIndex) merge(dataset string, body []byte, zone *time.Location) 
 				continue
 			}
 			save := func(kind string, aimed, expected, actual time.Time) {
-				if aimed.IsZero() || !call.updatesTime(trip, expected, actual) {
+				updateTime := call.updatesTime(trip, expected, actual)
+				clear := trip.Cancelled || call.Cancelled || call.Extra
+				updatePlatform := kind == "d" && (call.Platform != nil || clear)
+				if aimed.IsZero() || (!updateTime && !updatePlatform) {
 					return
 				}
 				key := prefix + "/" + strconv.Itoa(stop) + "/" + aimed.In(zone).Format("2006-01-02T15:04") + "/" + kind
+				// Platform-only messages and timing corrections arrive independently.
+				if updatePlatform && !index[key+"/platform"].reported.After(trip.Reported) {
+					p := delayReport{reported: trip.Reported, expiry: trip.Reported.Add(6 * time.Hour)}
+					if !clear {
+						p.platform = strings.TrimSpace(*call.Platform)
+					}
+					index[key+"/platform"] = p
+				}
+				if !updateTime {
+					return
+				}
 				previous := index[key]
 				if previous.reported.After(trip.Reported) {
 					return
@@ -153,6 +170,13 @@ func (index delayIndex) snapshot(now time.Time) liveSnapshot {
 	for key, report := range index {
 		if !now.Before(report.expiry) {
 			delete(index, key)
+			continue
+		}
+		if report.platform != "" {
+			if out.Platforms == nil {
+				out.Platforms = make(map[string]string)
+			}
+			out.Platforms[strings.TrimSuffix(key, "/platform")] = report.platform
 			continue
 		}
 		if report.actual {

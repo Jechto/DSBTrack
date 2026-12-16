@@ -24,7 +24,7 @@ function liveNumber(line,number,path){
   return dataset==='785'?number:dataset+':'+number
 }
 
-function liveDelays(data,trips,schedule,actual){
+function liveDelays(data,trips,schedule,actual,platformKeys){
   const result={...data.delays}
   for(const [date,patterns] of Object.entries(data.nt||{})){
     const day=civilDay(date),offset=day-civilDay(schedule.first)
@@ -37,9 +37,10 @@ function liveDelays(data,trips,schedule,actual){
         const dateTime=isoDate(day+Math.floor(planned/dayMinutes))+'T'+hhmm(planned%dayMinutes)
         const key=liveNumber(trip.line,trip.number,trip.path)+'/'+stop+'/'+dateTime+'/'+(kind?'d':'a')
         if(late>0)result[key]=late
-        if(actual){
+        if(actual||platformKeys){
           const source='787:'+date+':'+match.key+'/'+stop+'/'+isoDate(day+Math.floor(minute/dayMinutes))+'T'+hhmm(minute%dayMinutes)+'/'+(kind?'d':'a')
-          if(Number.isInteger(actual[source]))actual[key]=late
+          if(Number.isInteger(actual?.[source]))actual[key]=late
+          if(platformKeys && data.platforms?.[source])platformKeys.set(source,key)
         }
       }
     }
@@ -70,10 +71,10 @@ function trainEvents(s,calls,number,midnight,feed){
   return events
 }
 
-function eventFeed(data,trips,s){
+function eventFeed(data,trips,s,platformKeys){
   if(!data?.delays || !Number.isFinite(data.updated) || Math.abs(Date.now()/1000-data.updated)>=90)return null
   const actual=data.actual?{...data.actual}:null
-  const delays=liveDelays(data,trips,s,actual)
+  const delays=liveDelays(data,trips,s,actual,platformKeys)
   const [date,time]=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Copenhagen',dateStyle:'short',timeStyle:'short'}).format(data.updated*1000).split(' ')
   const minute=civilDay(date)*dayMinutes+Number(time.slice(0,2))*60+Number(time.slice(3))
   return {actual,delays,minute}

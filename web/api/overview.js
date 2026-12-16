@@ -1,11 +1,14 @@
 // Group observations server-side. Send only exact frequency counts, never individual reports.
-function overview(schedule,trips,historyData,historyLine,metric,lo,hi){
+function overview(schedule,trips,historyData,historyLine,metric,lo,hi,selected){
+  const datasetId=selected && historyDataset(selected.line)
+  const matches=t=>t.line===selected.line && t.number===selected.number
   const firstDay=civilDay(schedule.first)
   const waits=new Map()
   const feeds={'785':historyData,...historyData?.regional}
   const windows={}
   let feedStart=Infinity,feedEnd=-Infinity
   for(const [id,feed] of Object.entries(feeds)){
+    if(selected && id!==datasetId)continue
     if(!feed?.first || (historyLine==='S')!==(id==='801'))continue
     if(historyLine!=='RE' && historyLine!=='S' && id!=='785')continue
     const start=Math.max(lo,civilMinute(feed.first)),end=Math.min(hi,civilMinute(feed.last))
@@ -15,9 +18,9 @@ function overview(schedule,trips,historyData,historyLine,metric,lo,hi){
     feedEnd=Math.max(feedEnd,end)
   }
   const legs=new Map()
-  // Use the map's service classes, including regional routes with numeric
-  // line codes. A train number is only required to match a delay report.
-  trips=trips.filter(t=>filterClass(t.line)===historyLine)
+  // NT needs all candidate paths to resolve renumbered reports before filtering.
+  trips=selected && datasetId!=='787'?trips.filter(matches):
+    trips.filter(t=>filterClass(t.line)===historyLine)
   const waitsOnly=metric==='wait',combined=metric==='both'
   const intervals=combined?[false,true]:[waitsOnly]
   let count=0,waitCount=0,forecastCount=0,previews=0,maxGap=0
@@ -26,6 +29,7 @@ function overview(schedule,trips,historyData,historyLine,metric,lo,hi){
     const reports=historyReports(active,schedule,feeds,isoDate(day))
     const seen=new Set()
     for(const trip of active){
+      if(selected && !matches(trip))continue
       const {path,number}=trip
       const dataset=historyDataset(trip.line),period=windows[dataset]
       const report=reports.get(trip)

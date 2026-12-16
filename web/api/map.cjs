@@ -19,9 +19,11 @@ function geometry({first,last,locations,stationNames,urbanShapes,urbanStops,shap
 function mapData(s,net){
   const first=civilDay(s.first)
   const trips=new Map(net.trips.map(t=>[t.path,t]))
-  for(const rows of Object.values(s.boards)){
+  const stationByStop=new Map()
+  for(const [name,rows] of Object.entries(s.boards)){
     for(const [,,line,,destination,path,index] of rows){
       const trip=trips.get(path)
+      stationByStop.set(String(s.locations[trip.calls[index][0]][3]),name)
       if(trip.index==null||index<trip.index)Object.assign(trip,{index,destination})
     }
   }
@@ -68,6 +70,6 @@ function mapData(s,net){
       return {index,otherIndex,kind,other:{path,line,number,calls,shape:s.shapeIds[path]}}
     })}
   }
-  return {trains,board,train}
+  return {trains,board,train,stationByStop}
 }
 module.exports={geometry,mapData}
